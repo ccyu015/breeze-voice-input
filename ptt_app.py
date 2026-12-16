@@ -379,6 +379,8 @@ class PushToTalkApp:
             on_press=self._on_ptt_press,
             on_release=self._on_ptt_release,
             suppress=self.cfg.suppress_hotkey,
+            on_cancel=self._on_ptt_cancel,
+            is_recording_fn=lambda: self.recorder.is_recording,
         )
 
         self._devices: list[InputDeviceInfo] = list_input_devices(refresh=False)
@@ -425,6 +427,8 @@ class PushToTalkApp:
 
         silence_sec = float(self.cfg.auto_stop_silence_sec or 1.8) if mode == "auto_stop" else 0.0
         auto_cb = (lambda: self._finish_recording(ignore_short_tap=False)) if mode == "auto_stop" else None
+        max_sec = float(self.cfg.max_record_seconds or 180)
+        max_cb = self._on_max_duration if max_sec > 0 else None
 
         try:
             dev_label = self.recorder.start(
@@ -432,6 +436,8 @@ class PushToTalkApp:
                 self.cfg.audio_device_hostapi,
                 auto_stop_silence_sec=silence_sec,
                 on_auto_stop=auto_cb,
+                max_record_seconds=max_sec,
+                on_max_duration=max_cb,
             )
         except Exception as exc:
             logger.error("Mic start failed: %s", exc)
@@ -442,20 +448,45 @@ class PushToTalkApp:
         self._beep(880, 55)
         self._refresh_tray()
 
-        short_dev = dev_label if len(dev_label) <= 20 else dev_label[:19] + "…"
-        mode_hint = "（再按結束）" if mode == "toggle" else ("（停頓自動結束）" if mode == "auto_stop" else "")
-        prefix = "⏳ 載入並錄音" if reloading else "🔴 錄音中"
-        self.hud.show(f"{prefix}{mode_hint}｜{short_dev}", bg="#1E1E2E", accent="#FF4757")
+        short_dev = dev_label if len(dev_label) <= 18 else dev_label[:17] + "…"
+        mode_hint = "｜Esc 取消" if mode in ("toggle", "auto_stop") else ""
+        prefix = "載入並錄音" if reloading else "錄音中"
+        self.hud.show(f"{prefix} 0.0s｜{short_dev}{mode_hint}", bg="#1E1E2E", accent="#FF4757", waveform=True)
 
-        # Live timer updater while recording
+        # Live waveform + timer updater while recording
         threading.Thread(target=self._hud_recording_timer, args=(short_dev, mode_hint), daemon=True).start()
 
     def _hud_recording_timer(self, short_dev: str, mode_hint: str = "") -> None:
+        tick = 0
         while self.recorder.is_recording and not self._stop_event.is_set():
-            elapsed = time.perf_counter() - self._recording_started_at
-            prefix = "🔴 錄音中" if self.worker.is_loaded else "⏳ 載入中並錄音"
-            self.hud.show(f"{prefix} {elapsed:.1f}s{mode_hint}｜{short_dev}", bg="#1E1E2E", accent="#FF4757")
-            time.sleep(0.15)
+            self.hud.set_level(self.recorder.current_level)
+            if tick % 4 == 0:
+                elapsed = time.perf_counter() - self._recording_started_at
+                prefix = "錄音中" if self.worker.is_loaded else "載入並錄音"
+                self.hud.show(
+                    f"{prefix} {elapsed:.1f}s｜{short_dev}{mode_hint}",
+                    bg="#1E1E2E",
+                    accent="#FF4757",
+                    waveform=True,
+                )
+            tick += 1
+            time.sleep(0.04)
+
+    def _on_ptt_cancel(self) -> None:
+        if not self.recorder.is_recording:
+            return
+        self.recorder.stop()
+        self._beep(360, 60)
+        logger.info("Recording cancelled by user (Esc).")
+        self.hud.show("🚫 已取消錄音", bg="#262638", accent="#95A5A6", auto_hide_ms=1100, waveform=False)
+        self._refresh_tray()
+
+    def _on_max_duration(self) -> None:
+        if not self.recorder.is_recording:
+            return
+        logger.warning("Max recording duration (%ss) reached; stopping automatically.", self.cfg.max_record_seconds)
+        self.hud.show("⏱️ 已達最長錄音上限，自動結束並辨識...", bg="#1E1E2E", accent="#F1C40F", waveform=False)
+        self._finish_recording(ignore_short_tap=False)
 
     def _on_ptt_release(self, held_ms: float) -> None:
         mode = (self.cfg.recording_mode or "hold").lower()
@@ -958,9 +989,9 @@ class PushToTalkApp:
                 checked=lambda item: self.cfg.play_beep,
             ),
             MenuItem(
-                "🇹🇼 OpenCC 簡轉繁補齊 (s2twp)",
-                self._toggle_bool_setting("opencc_s2twp"),
-                checked=lambda item: self.cfg.opencc_s2twp,
+                "🇹🇼 台灣繁體保護（過濾簡體字）",
+                self._toggle_bool_setting("enforce_traditional_chinese"),
+                checked=lambda item: self.cfg.enforce_traditional_chinese,
             ),
             Menu.SEPARATOR,
             MenuItem("⚙️ 開啟設定檔 (config.json)", self._open_file(CONFIG_PATH)),

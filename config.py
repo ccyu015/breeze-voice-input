@@ -34,6 +34,7 @@ class AppConfig:
     hotkey: str = "right_alt"
     recording_mode: str = "toggle"  # "toggle" (tap start/stop) | "hold" (PTT) | "auto_stop" (tap start, auto-stop on silence)
     auto_stop_silence_sec: float = 1.8
+    max_record_seconds: int = 180
     suppress_hotkey: bool = True
     min_hold_ms: int = 220
 

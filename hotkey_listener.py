@@ -21,6 +21,7 @@ WM_SYSKEYDOWN = 0x0104
 WM_SYSKEYUP = 0x0105
 WM_QUIT = 0x0012
 LLKHF_INJECTED = 0x10
+VK_ESCAPE = 0x1B
 
 # Supported key names -> Windows Virtual-Key codes
 VK_MAP: dict[str, set[int]] = {
@@ -115,12 +116,16 @@ class PushToTalkHotkeyListener:
         on_press: Callable[[], None],
         on_release: Callable[[float], None],
         suppress: bool = True,
+        on_cancel: Callable[[], None] | None = None,
+        is_recording_fn: Callable[[], bool] | None = None,
     ) -> None:
         self._hotkey_spec = hotkey
         self._groups = parse_hotkey(hotkey)
         self._all_target_vks: set[int] = set().union(*self._groups)
         self._on_press = on_press
         self._on_release = on_release
+        self._on_cancel = on_cancel
+        self._is_recording_fn = is_recording_fn
         self._suppress = suppress
 
         self._pressed_vks: set[int] = set()
@@ -191,6 +196,18 @@ class PushToTalkHotkeyListener:
                 # Ignore synthetic SendInput events (e.g., our own Ctrl+V paste)
                 if not (kb.flags & LLKHF_INJECTED):
                     vk = int(kb.vkCode)
+                    # Allow Esc to cancel an active recording immediately without leaking Esc to apps
+                    if (
+                        vk == VK_ESCAPE
+                        and self._on_cancel is not None
+                        and self._is_recording_fn is not None
+                        and self._is_recording_fn()
+                    ):
+                        if w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
+                            self._is_active = False
+                            self._pressed_vks.clear()
+                            self._event_q.put(("cancel", 0.0))
+                        return 1
                     if vk in self._all_target_vks:
                         if w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
                             self._pressed_vks.add(vk)
@@ -246,5 +263,7 @@ class PushToTalkHotkeyListener:
                     self._on_press()
                 elif kind == "release":
                     self._on_release(val)
+                elif kind == "cancel" and self._on_cancel is not None:
+                    self._on_cancel()
             except Exception:
                 logger.exception("Error handling hotkey event %s", kind)

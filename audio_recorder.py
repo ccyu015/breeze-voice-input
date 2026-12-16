@@ -299,10 +299,16 @@ class OnDemandRecorder:
         self._native_sr: int = target_sr
         self._recording = False
         self._active_device_label = "系統預設"
+        self._current_level: float = 0.0
 
     @property
     def is_recording(self) -> bool:
         return self._recording
+
+    @property
+    def current_level(self) -> float:
+        """Smoothed instantaneous mic level normalized to [0.0, 1.0] for HUD waveform."""
+        return self._current_level
 
     @property
     def active_device_label(self) -> str:
@@ -314,17 +320,21 @@ class OnDemandRecorder:
         hostapi: str = "",
         auto_stop_silence_sec: float = 0.0,
         on_auto_stop: Callable[[], None] | None = None,
+        max_record_seconds: float = 180.0,
+        on_max_duration: Callable[[], None] | None = None,
     ) -> str:
         """Start capturing audio from the requested device (flat fallback across WASAPI/DirectSound/MME).
 
         When `auto_stop_silence_sec > 0` and `on_auto_stop` is provided, adaptively tracks
         the room noise floor and invokes `on_auto_stop()` after speech followed by silence.
+        When `max_record_seconds > 0`, automatically fires `on_max_duration()` to prevent runaway capture.
         """
         with self._lock:
             if self._recording:
                 return self._active_device_label
 
             self._chunks = []
+            self._current_level = 0.0
             # When following Windows system default (device_name == ""), refresh PortAudio (~26ms)
             # so any live switch in Windows Sound Settings (e.g. Sound Card <-> Bluetooth Headset)
             # is picked up automatically on every recording!
@@ -356,16 +366,18 @@ class OnDemandRecorder:
             except Exception:
                 open_plan.append((None, "系統預設", "Default", 44100, 1))
 
-            # Adaptive silence-stop state (used only when auto_stop_silence_sec > 0)
+            # Adaptive silence-stop & live HUD meter state
             started_mono = time.monotonic()
             speech_detected = False
             last_speech_mono = started_mono
             auto_stop_fired = False
+            max_dur_fired = False
             noise_samples: list[float] = []
             noise_floor = 0.0008
+            ema_level = 0.0
 
             def _callback(indata: np.ndarray, frames: int, time_info, status) -> None:
-                nonlocal speech_detected, last_speech_mono, auto_stop_fired, noise_floor
+                nonlocal speech_detected, last_speech_mono, auto_stop_fired, max_dur_fired, noise_floor, ema_level
                 if status:
                     logger.debug("Audio input status: %s", status)
                 if not self._recording:
@@ -373,13 +385,28 @@ class OnDemandRecorder:
                 chunk = indata.copy()
                 self._chunks.append(chunk)
 
-                if auto_stop_silence_sec > 0.0 and on_auto_stop is not None and not auto_stop_fired:
-                    now_m = time.monotonic()
-                    elapsed = now_m - started_mono
-                    # Remove DC offset per block before measuring RMS
-                    centered = chunk.astype(np.float64) - float(np.mean(chunk))
-                    block_rms = float(np.sqrt(np.mean(np.square(centered))))
+                now_m = time.monotonic()
+                elapsed = now_m - started_mono
 
+                # Remove DC offset per block before measuring RMS
+                centered = chunk.astype(np.float64) - float(np.mean(chunk))
+                block_rms = float(np.sqrt(np.mean(np.square(centered))))
+
+                # Update perceptual log-scaled mic level [0.0, 1.0] for smooth HUD waveform
+                # Maps ~-60 dB..~-14 dB so both quiet USB interfaces and headsets animate vividly
+                db = 20.0 * math.log10(max(block_rms, 1e-6))
+                norm_lvl = max(0.0, min(1.0, (db + 60.0) / 42.0))
+                # Fast attack, smooth decay
+                ema_level = (0.55 * norm_lvl + 0.45 * ema_level) if norm_lvl > ema_level else (0.25 * norm_lvl + 0.75 * ema_level)
+                self._current_level = ema_level
+
+                # Guard against forgotten toggle recordings
+                if max_record_seconds > 0.0 and on_max_duration is not None and not max_dur_fired and elapsed >= max_record_seconds:
+                    max_dur_fired = True
+                    threading.Thread(target=on_max_duration, name="ptt-max-dur", daemon=True).start()
+                    return
+
+                if auto_stop_silence_sec > 0.0 and on_auto_stop is not None and not auto_stop_fired:
                     if elapsed < 0.35:
                         noise_samples.append(block_rms)
                         noise_floor = max(0.0003, float(np.median(noise_samples)))
@@ -460,6 +487,7 @@ class OnDemandRecorder:
         """Stop recording immediately and return (audio_16k, duration_sec, rms)."""
         with self._lock:
             self._recording = False
+            self._current_level = 0.0
             stream = self._stream
             self._stream = None
             chunks = self._chunks
