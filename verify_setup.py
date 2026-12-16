@@ -1,4 +1,4 @@
-"""End-to-end verification for PTT Breeze-ASR-25 (audio devices, clipboard, GPU VRAM, optional sample WAV)."""
+"""End-to-end verification for Breeze Voice Input (audio devices, clipboard, GPU VRAM, optional sample WAV)."""
 from __future__ import annotations
 
 import argparse
@@ -42,7 +42,7 @@ def make_clip(src_wav: Path, dst_wav: Path, seconds: float = 18.0) -> bool:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify local PTT Breeze-ASR-25 setup.")
+    parser = argparse.ArgumentParser(description="Verify local Breeze Voice Input setup.")
     parser.add_argument("--wav", default=None, help="Optional 16kHz/PCM WAV file for live transcription test")
     args = parser.parse_args()
 
@@ -60,7 +60,7 @@ def main() -> int:
     print("\n=== 3. Clipboard Backup & Restore Roundtrip ===")
     orig_snapshot = snapshot_clipboard()
     orig_text = get_clipboard_text()
-    sentinel = "__PTT_BREEZE_TEST_繁中剪貼簿還原測試__"
+    sentinel = "__BREEZE_VOICE_TEST_繁中剪貼簿還原測試__"
     assert set_clipboard_text(sentinel, exclude_from_history=True), "set_clipboard_text failed"
     assert get_clipboard_text() == sentinel, "clipboard text mismatch"
     assert restore_clipboard(orig_snapshot), "restore_clipboard failed"

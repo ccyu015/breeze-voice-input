@@ -18,7 +18,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-logger = logging.getLogger("ptt.asr_api")
+logger = logging.getLogger("breeze.asr_api")
 
 
 def resolve_asr_api_key(cfg) -> str:
@@ -29,7 +29,7 @@ def resolve_asr_api_key(cfg) -> str:
     backend = str(getattr(cfg, "asr_backend", "local") or "local").strip().lower()
     if backend == "gemini":
         # Reuse GEMINI_API_KEY or llm_api_key if user already configured Gemini for proofreading
-        for env_name in ("PTT_ASR_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        for env_name in ("BREEZE_ASR_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
             val = os.environ.get(env_name, "").strip()
             if val:
                 return val
@@ -39,7 +39,7 @@ def resolve_asr_api_key(cfg) -> str:
             return llm_key
         return ""
 
-    for env_name in ("PTT_ASR_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
+    for env_name in ("BREEZE_ASR_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
         val = os.environ.get(env_name, "").strip()
         if val:
             return val
@@ -47,7 +47,7 @@ def resolve_asr_api_key(cfg) -> str:
 
 
 def _build_multipart_form(fields: dict[str, str], file_field: str, filename: str, file_bytes: bytes, mime: str) -> tuple[bytes, str]:
-    boundary = f"----PttVoiceBoundary{uuid.uuid4().hex}"
+    boundary = f"----BreezeVoiceBoundary{uuid.uuid4().hex}"
     chunks: list[bytes] = []
     for k, v in fields.items():
         if v is None or v == "":
@@ -86,7 +86,7 @@ def transcribe_via_openai_compatible(
         raise RuntimeError("未設定 asr_api_base_url。")
     is_localhost = "127.0.0.1" in base or "localhost" in base
     if not api_key and not is_localhost:
-        raise RuntimeError("缺少語音辨識 API Key（請設定 config.json 的 asr_api_key 或環境變數 PTT_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY）。")
+        raise RuntimeError("缺少語音辨識 API Key（請設定 config.json 的 asr_api_key 或環境變數 BREEZE_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY）。")
 
     endpoint = base if base.endswith("/audio/transcriptions") else f"{base}/audio/transcriptions"
     fields = {
@@ -103,7 +103,7 @@ def transcribe_via_openai_compatible(
 
     headers = {
         "Content-Type": content_type,
-        "User-Agent": "ptt-voice-input/1.0",
+        "User-Agent": "breeze-voice-input/1.0",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -156,7 +156,7 @@ def transcribe_via_gemini(
     headers = {
         "Content-Type": "application/json",
         "x-goog-api-key": api_key,
-        "User-Agent": "ptt-voice-input/1.0",
+        "User-Agent": "breeze-voice-input/1.0",
     }
 
     t0 = time.perf_counter()

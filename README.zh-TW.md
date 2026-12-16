@@ -1,8 +1,8 @@
-# Windows 本機繁中語音輸入工具（Breeze-ASR-25 + Qwen3.5-4B）
+# Breeze Voice Input — Windows 本機繁中語音輸入工具
 
 [English](README.md) | [繁體中文](README.zh-TW.md)
 
-專為 Windows + NVIDIA GPU（包含 8 GB VRAM 顯卡）設計的全離線台灣繁體中文語音輸入工具。
+專為 Windows + NVIDIA GPU（包含 8 GB VRAM 顯卡）設計的全離線台灣繁體中文語音輸入工具，底層結合 **Breeze-ASR-25** 與 **Qwen3.5-4B**（亦可獨立切換為雲端 API）。
 
 按下全域熱鍵開始說話，自動完成語音辨識、去贅詞與校對並貼到目前游標位置，貼上後自動還原原本的剪貼簿內容，閒置時也會完整釋放顯卡 VRAM。
 
@@ -77,7 +77,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ```text
 全域熱鍵 (hotkey_listener.py)
-  └─► 系統匣主程式 (ptt_app.py)
+  └─► 系統匣主程式 (app.py)
         ├─► 音訊錄製 (audio_recorder.py：錄音時才開啟麥克風、自動增益、16 kHz WAV)
         ├─► ASR 子行程 (asr_worker.py：faster-whisper + Breeze-ASR-25，約 2.0 GB VRAM)
         ├─► 校對子行程 (text_polisher.py → llama-server.exe + Qwen3.5-4B，約 2.9 GB VRAM)
@@ -88,7 +88,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 | 檔案 | 說明 |
 |---|---|
-| `ptt_app.py` | 系統匣主程式、單一實例鎖定（Mutex）、子行程生命週期、閒置釋放 VRAM 與原地重啟 |
+| `app.py` | 系統匣主程式、單一實例鎖定（Mutex）、子行程生命週期、閒置釋放 VRAM 與原地重啟 |
 | `config.py` / `config.example.json` | 設定格式定義、相對路徑解析與 JSON 讀寫 |
 | `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` 全域熱鍵與錄音中 `Esc` 取消監聽 |
 | `hotwords.py` / `hotwords.example.txt` | 免重啟熱詞提示與 `錯字=正字` 替換表載入器 |
@@ -114,7 +114,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 | 欄位 | 預設值 | 說明 |
 |---|---|---|
 | `asr_backend` | `"local"` | 語音辨識後端（`"local"` 本機 Breeze-ASR-25、`"openai_compatible"` Groq/OpenAI Whisper API、`"gemini"` Gemini 語音 API） |
-| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | 語音辨識 API 設定（`asr_api_key` 留空時會自動讀取 `PTT_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`） |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | 語音辨識 API 設定（`asr_api_key` 留空時會自動讀取 `BREEZE_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`） |
 | `preload_on_startup` | `false` | `false` 表示啟動時不預載（0 MB VRAM），首次按熱鍵才載入 |
 | `idle_unload_minutes` | `5` | `>0` 閒置 N 分鐘自動釋放 VRAM；`-1` 每次貼完立刻釋放；`0` 僅手動釋放 |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | 熱鍵與錄音模式（`"toggle"`、`"hold"`、`"auto_stop"`） |
@@ -122,7 +122,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 | `beam_size` | `5` | Whisper `beam_size` 參數 |
 | `initial_prompt` / `custom_replacements` | 繁中提示詞 / `{}` | 引導常見專有名詞辨識／固定詞彙替換表（亦可寫在 `hotwords.txt`） |
 | `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | 校對開關與後端（`"local"` 本機 Qwen3.5-4B 或 `"openai_compatible"` 雲端 API） |
-| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API 模式設定（`llm_api_key` 留空時會自動讀取環境變數 `PTT_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`） |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API 模式設定（`llm_api_key` 留空時會自動讀取環境變數 `BREEZE_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`） |
 | `enforce_traditional_chinese` | `true` | 過濾偶發簡體字，同時保留台灣常用繁體字不誤改 |
 | `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | 貼上後還原原剪貼簿／終端機自動改用 `Ctrl+Shift+V` 或 `Shift+Insert` |
 | `show_hud` / `play_beep` | `true` / `false` | 底部浮動提示列與錄音提示音 |

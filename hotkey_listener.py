@@ -1,4 +1,4 @@
-"""Win32 low-level global Push-to-Talk hotkey hook (zero polling, optional suppression)."""
+"""Win32 low-level global hotkey hook for voice input (zero polling, optional suppression)."""
 from __future__ import annotations
 
 import ctypes
@@ -9,7 +9,7 @@ import threading
 import time
 from typing import Callable
 
-logger = logging.getLogger("ptt.hotkey")
+logger = logging.getLogger("breeze.hotkey")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -107,8 +107,8 @@ def parse_hotkey(spec: str) -> list[set[int]]:
     return groups
 
 
-class PushToTalkHotkeyListener:
-    """Listens globally for a PTT key/combo and emits press/release on a worker thread."""
+class GlobalHotkeyListener:
+    """Listens globally for a voice-input key/combo and emits press/release/cancel on a worker thread."""
 
     def __init__(
         self,
@@ -152,7 +152,7 @@ class PushToTalkHotkeyListener:
         if self._is_active:
             self._is_active = False
             self._event_q.put(("release", 0.0))
-        logger.info("PTT hotkey updated to '%s' (suppress=%s)", hotkey, self._suppress)
+        logger.info("Hotkey updated to '%s' (suppress=%s)", hotkey, self._suppress)
 
     def start(self) -> None:
         if self._hook_thread and self._hook_thread.is_alive():
@@ -160,10 +160,10 @@ class PushToTalkHotkeyListener:
         self._stop_event.clear()
         self._ready_event.clear()
 
-        self._dispatch_thread = threading.Thread(target=self._dispatch_loop, name="ptt-dispatch", daemon=True)
+        self._dispatch_thread = threading.Thread(target=self._dispatch_loop, name="breeze-hotkey-dispatch", daemon=True)
         self._dispatch_thread.start()
 
-        self._hook_thread = threading.Thread(target=self._hook_loop, name="ptt-win32-hook", daemon=True)
+        self._hook_thread = threading.Thread(target=self._hook_loop, name="breeze-win32-hook", daemon=True)
         self._hook_thread.start()
         self._ready_event.wait(timeout=3.0)
 
@@ -181,7 +181,7 @@ class PushToTalkHotkeyListener:
     def _should_suppress_vk(self, vk: int) -> bool:
         if not self._suppress:
             return False
-        # Suppress standalone PTT keys (e.g. Right Alt, CapsLock, F9) so they don't activate app menus.
+        # Suppress standalone trigger keys (e.g. Right Alt, CapsLock, F9) so they don't activate app menus.
         # For combos like Ctrl+Win, suppress only the trigger key when combo is active so normal Ctrl+C works!
         if len(self._groups) == 1:
             return vk in self._all_target_vks

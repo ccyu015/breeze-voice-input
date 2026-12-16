@@ -14,7 +14,7 @@ import numpy as np
 import sounddevice as sd
 from scipy.signal import butter, resample_poly, sosfiltfilt
 
-logger = logging.getLogger("ptt.audio")
+logger = logging.getLogger("breeze.audio")
 
 HOSTAPI_PRIORITY = {
     "Windows WASAPI": 0,
@@ -403,7 +403,7 @@ class OnDemandRecorder:
                 # Guard against forgotten toggle recordings
                 if max_record_seconds > 0.0 and on_max_duration is not None and not max_dur_fired and elapsed >= max_record_seconds:
                     max_dur_fired = True
-                    threading.Thread(target=on_max_duration, name="ptt-max-dur", daemon=True).start()
+                    threading.Thread(target=on_max_duration, name="breeze-max-dur", daemon=True).start()
                     return
 
                 if auto_stop_silence_sec > 0.0 and on_auto_stop is not None and not auto_stop_fired:
@@ -423,10 +423,10 @@ class OnDemandRecorder:
                             noise_floor = 0.92 * noise_floor + 0.08 * block_rms
                         if speech_detected and (now_m - last_speech_mono) >= auto_stop_silence_sec:
                             auto_stop_fired = True
-                            threading.Thread(target=on_auto_stop, name="ptt-auto-stop", daemon=True).start()
+                            threading.Thread(target=on_auto_stop, name="breeze-auto-stop", daemon=True).start()
                         elif not speech_detected and elapsed >= max(6.0, auto_stop_silence_sec * 3.0):
                             auto_stop_fired = True
-                            threading.Thread(target=on_auto_stop, name="ptt-auto-stop", daemon=True).start()
+                            threading.Thread(target=on_auto_stop, name="breeze-auto-stop", daemon=True).start()
 
             last_err: Exception | None = None
             stream: sd.InputStream | None = None

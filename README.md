@@ -1,8 +1,8 @@
-# Windows Local Traditional Chinese Voice Input (Breeze-ASR-25 + Qwen3.5-4B)
+# Breeze Voice Input — Windows Local Traditional Chinese Voice Input
 
 [English](README.md) | [繁體中文](README.zh-TW.md)
 
-An offline Windows voice dictation tool built for **Taiwanese Mandarin & Chinese-English code-switching** on **NVIDIA GPUs (including 8 GB VRAM cards)**.
+An offline Windows voice dictation tool built for **Taiwanese Mandarin & Chinese-English code-switching** on **NVIDIA GPUs (including 8 GB VRAM cards)**, powered by **Breeze-ASR-25** and **Qwen3.5-4B** (with optional cloud API backends).
 
 Press a global hotkey to speak, then automatically transcribe, clean up, and paste at your cursor—restoring your clipboard afterward and fully freeing VRAM when idle.
 
@@ -77,7 +77,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 ```text
 Global Hotkey (hotkey_listener.py)
-  └─► Main Tray App (ptt_app.py)
+  └─► Main Tray App (app.py)
         ├─► Audio Capture (audio_recorder.py: on-demand mic, auto-gain, 16 kHz WAV)
         ├─► ASR Subprocess (asr_worker.py: faster-whisper + Breeze-ASR-25, ~2.0 GB VRAM)
         ├─► Polisher Subprocess (text_polisher.py -> llama-server.exe + Qwen3.5-4B, ~2.9 GB VRAM)
@@ -88,7 +88,7 @@ Global Hotkey (hotkey_listener.py)
 
 | File | Description |
 |---|---|
-| `ptt_app.py` | System tray controller, single-instance mutex, subprocess lifecycle, idle VRAM release, restart |
+| `app.py` | System tray controller, single-instance mutex, subprocess lifecycle, idle VRAM release, restart |
 | `config.py` / `config.example.json` | Config schema, relative path resolution, JSON persistence |
 | `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` global hotkey & active-recording `Esc` cancel hook |
 | `hotwords.py` / `hotwords.example.txt` | Hot-reloaded plain-text hotwords and `typo=correct` replacements |
@@ -114,7 +114,7 @@ Global Hotkey (hotkey_listener.py)
 | Key | Default | Description |
 |---|---|---|
 | `asr_backend` | `"local"` | ASR backend (`"local"` Breeze-ASR-25, `"openai_compatible"` Groq/OpenAI Whisper API, or `"gemini"` Gemini Audio API) |
-| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | ASR API settings (empty key reads `PTT_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`) |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | ASR API settings (empty key reads `BREEZE_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`) |
 | `preload_on_startup` | `false` | `false` = 0 MB VRAM on startup; loads on first hotkey press |
 | `idle_unload_minutes` | `5` | `>0` auto-unload after N idle minutes; `-1` after every paste; `0` manual only |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | Hotkey and mode (`"toggle"`, `"hold"`, `"auto_stop"`) |
@@ -122,7 +122,7 @@ Global Hotkey (hotkey_listener.py)
 | `beam_size` | `5` | Whisper `beam_size` parameter |
 | `initial_prompt` / `custom_replacements` | TW prompt / `{}` | Bias ASR toward domain terms / exact replacements (also editable in `hotwords.txt`) |
 | `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | Toggle proofreading and select `"local"` (Qwen3.5-4B) or `"openai_compatible"` API |
-| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API backend settings (empty key reads `PTT_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`) |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API backend settings (empty key reads `BREEZE_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`) |
 | `enforce_traditional_chinese` | `true` | Filter stray Simplified characters without altering Traditional words |
 | `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | Restore original clipboard / auto-use `Ctrl+Shift+V` or `Shift+Insert` in terminals |
 | `show_hud` / `play_beep` | `true` / `false` | Floating status pill and audio cues |

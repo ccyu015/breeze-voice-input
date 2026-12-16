@@ -9,7 +9,7 @@ import threading
 import time
 from dataclasses import dataclass
 
-logger = logging.getLogger("ptt.clipboard")
+logger = logging.getLogger("breeze.clipboard")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -464,5 +464,5 @@ def paste_text_at_cursor(
             if user32.GetClipboardSequenceNumber() == seq_after_set:
                 restore_clipboard(saved)
 
-        threading.Thread(target=_restore_later, name="ptt-clip-restore", daemon=True).start()
+        threading.Thread(target=_restore_later, name="breeze-clip-restore", daemon=True).start()
     return PasteResult(ok=True, method=method, target_process=exe_name)

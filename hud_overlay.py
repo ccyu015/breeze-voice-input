@@ -9,7 +9,7 @@ import threading
 import time
 import tkinter as tk
 
-logger = logging.getLogger("ptt.hud")
+logger = logging.getLogger("breeze.hud")
 
 GWL_EXSTYLE = -20
 WS_EX_NOACTIVATE = 0x08000000
@@ -43,7 +43,7 @@ class FloatingHUD:
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
-        self._thread = threading.Thread(target=self._tk_main, name="ptt-hud", daemon=True)
+        self._thread = threading.Thread(target=self._tk_main, name="breeze-hud", daemon=True)
         self._thread.start()
         self._started.wait(timeout=2.0)
 

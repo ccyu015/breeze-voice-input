@@ -1,4 +1,4 @@
-"""Configuration loader and defaults for the Windows PTT Breeze-ASR-25 tool."""
+"""Configuration loader and defaults for Breeze Voice Input."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ DEFAULT_MODEL_DIR = APP_DIR / "models" / "breeze-asr-25-ct2"
 DEFAULT_HF_REPO = "SoybeanMilk/faster-whisper-Breeze-ASR-25"
 DEFAULT_LLM_MODEL = APP_DIR / "models" / "Qwen3.5-4B-Q4_K_M.gguf"
 DEFAULT_LLM_SERVER = APP_DIR / "bin" / "llama" / "llama-server.exe"
-LOG_PATH = APP_DIR / "ptt_voice_input.log"
+LOG_PATH = APP_DIR / "voice_input.log"
 
 
 @dataclass
@@ -31,14 +31,14 @@ class AppConfig:
     asr_api_base_url: str = "https://api.groq.com/openai/v1"
     asr_api_model: str = "whisper-large-v3-turbo"
     asr_gemini_model: str = "gemini-2.5-flash-lite"
-    asr_api_key: str = ""  # Optional; falls back to env PTT_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY
+    asr_api_key: str = ""  # Optional; falls back to env BREEZE_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY
     opencc_s2twp: bool = False
     preload_on_startup: bool = False  # False = 0 MB VRAM at startup; loads on first Right Alt press
     idle_unload_minutes: int = 5      # 0 = manual only, -1 = unload immediately after each paste, >0 = idle minutes
 
     # Hotkey & recording mode
     hotkey: str = "right_alt"
-    recording_mode: str = "toggle"  # "toggle" (tap start/stop) | "hold" (PTT) | "auto_stop" (tap start, auto-stop on silence)
+    recording_mode: str = "toggle"  # "toggle" (tap start/stop) | "hold" (push-to-talk) | "auto_stop" (tap start, auto-stop on silence)
     auto_stop_silence_sec: float = 1.8
     max_record_seconds: int = 180
     suppress_hotkey: bool = True
@@ -69,7 +69,7 @@ class AppConfig:
     llm_cpu_fallback: bool = True
     llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
     llm_api_model: str = "gemini-2.5-flash-lite"
-    llm_api_key: str = ""  # Optional; falls back to env PTT_LLM_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY
+    llm_api_key: str = ""  # Optional; falls back to env BREEZE_LLM_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY
     enforce_traditional_chinese: bool = True
     custom_replacements: dict[str, str] = field(default_factory=dict)
 

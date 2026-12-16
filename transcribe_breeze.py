@@ -1,6 +1,6 @@
 """One-shot batch transcriber using faster-whisper + Breeze-ASR-25 (CT2).
 
-Shares the same local Breeze-ASR-25 CTranslate2 model as the PTT voice input tool:
+Shares the same local Breeze-ASR-25 CTranslate2 model as Breeze Voice Input:
 - Outputs TXT, SRT, and whisper.cpp-compatible JSON
 - Enforces monotonic non-decreasing SRT timestamps
 - Runs as a one-shot CLI process so 100% of GPU VRAM is released immediately upon exit

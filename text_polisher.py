@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-logger = logging.getLogger("ptt.polisher")
+logger = logging.getLogger("breeze.polisher")
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -226,7 +226,7 @@ class LocalLLMPolisher:
         key = str(getattr(self.cfg, "llm_api_key", "") or "").strip()
         if key:
             return key
-        for env_name in ("PTT_LLM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+        for env_name in ("BREEZE_LLM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
             val = os.environ.get(env_name, "").strip()
             if val:
                 return val
@@ -273,7 +273,7 @@ class LocalLLMPolisher:
                 return
             self._ready_event.clear()
             self._set_state("loading")
-        threading.Thread(target=self._spawn_server, name="ptt-llm-loader", daemon=True).start()
+        threading.Thread(target=self._spawn_server, name="breeze-llm-loader", daemon=True).start()
 
     def _launch_once(self, gpu_layers: int) -> bool:
         server_exe = Path(self.cfg.llm_server_path)
@@ -483,7 +483,7 @@ class LocalLLMPolisher:
                 "max_tokens": max_tokens,
                 "stream": False,
             }
-            headers = {"Content-Type": "application/json", "User-Agent": "ptt-voice-input/1.0"}
+            headers = {"Content-Type": "application/json", "User-Agent": "breeze-voice-input/1.0"}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
         else:

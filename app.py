@@ -1,11 +1,11 @@
-"""Windows Local Push-to-Talk Traditional Chinese Voice Input (faster-whisper + Breeze-ASR-25).
+"""Breeze Voice Input — Windows Local Traditional Chinese Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
 
 Features:
-- Hold Right Alt (or configurable hotkey) to speak, release to auto-paste at cursor
-- Isolated GPU worker subprocess: manual "釋放 VRAM" switch guarantees 100% VRAM reclamation
-- On-demand microphone capture (Bluetooth A2DP-safe) + instant tray switching between Audio Interface & Bluetooth mic
-- Lossless Windows clipboard snapshot & restore after Ctrl+V paste
-- Non-focus-stealing floating status pill (HUD)
+- Toggle, Hold (Push-to-Talk), or Auto-Stop recording with Esc cancel & Gemini-style waveform HUD
+- Isolated GPU worker subprocesses: manual/idle VRAM release reclaims 100% VRAM
+- Pluggable local or cloud backends for both ASR (Breeze-ASR-25 / Whisper API / Gemini API)
+  and proofreading (Qwen3.5-4B / OpenAI-compatible API)
+- Live Windows default mic sync (Bluetooth A2DP-safe) + smart terminal paste & clipboard restore
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_o
 from audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from clipboard_paste import paste_text_at_cursor, set_clipboard_text
 from config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
-from hotkey_listener import HOTKEY_PRESETS, PushToTalkHotkeyListener
+from hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
 from hotwords import HotwordsManager
 from hud_overlay import FloatingHUD
 from text_polisher import LocalLLMPolisher
@@ -44,14 +44,14 @@ logging.basicConfig(
         logging.StreamHandler(sys.stderr),
     ],
 )
-logger = logging.getLogger("ptt.app")
+logger = logging.getLogger("breeze.app")
 
 CREATE_NO_WINDOW = 0x08000000
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 
 _INSTANCE_MUTEX_HANDLE = None
-_PID_FILE = APP_DIR / "ptt_app.pid"
+_PID_FILE = APP_DIR / "voice_input.pid"
 
 
 def _enable_windows_crisp_dark_ui() -> None:
@@ -221,7 +221,7 @@ class ASRWorkerManager:
             self._ready_event.clear()
             self._set_state("loading")
 
-        threading.Thread(target=self._spawn_worker, name="ptt-worker-loader", daemon=True).start()
+        threading.Thread(target=self._spawn_worker, name="breeze-asr-loader", daemon=True).start()
 
     def _spawn_worker(self) -> None:
         model_path = Path(self.cfg.model_path)
@@ -414,8 +414,8 @@ class ASRWorkerManager:
             raise RuntimeError(resp.get("error", "未知辨識錯誤"))
 
 
-class PushToTalkApp:
-    """Main controller wiring system tray, global hotkey, mic recorder, HUD, and GPU worker."""
+class VoiceInputApp:
+    """Main controller wiring system tray, global hotkey, mic recorder, HUD, ASR & LLM backends."""
 
     def __init__(self) -> None:
         self.cfg = load_config()
@@ -424,12 +424,12 @@ class PushToTalkApp:
         self.recorder = OnDemandRecorder(target_sr=self.cfg.target_sample_rate)
         self.worker = ASRWorkerManager(self.cfg, on_state_change=self._refresh_tray)
         self.polisher = LocalLLMPolisher(self.cfg, on_state_change=self._refresh_tray)
-        self.hotkey_listener = PushToTalkHotkeyListener(
+        self.hotkey_listener = GlobalHotkeyListener(
             hotkey=self.cfg.hotkey,
-            on_press=self._on_ptt_press,
-            on_release=self._on_ptt_release,
+            on_press=self._on_hotkey_press,
+            on_release=self._on_hotkey_release,
             suppress=self.cfg.suppress_hotkey,
-            on_cancel=self._on_ptt_cancel,
+            on_cancel=self._on_recording_cancel,
             is_recording_fn=lambda: self.recorder.is_recording,
         )
 
@@ -441,7 +441,7 @@ class PushToTalkApp:
         self._last_visual_state: str = ""
         self._stop_event = threading.Event()
         self._tray: pystray.Icon | None = None
-        self._temp_dir = Path(tempfile.gettempdir()) / "ptt_breeze_asr"
+        self._temp_dir = Path(tempfile.gettempdir()) / "breeze_voice_input"
         self._temp_dir.mkdir(parents=True, exist_ok=True)
 
     # ---------- Audio cues ----------
@@ -457,8 +457,8 @@ class PushToTalkApp:
         except Exception:
             pass
 
-    # ---------- PTT / Toggle / Auto-Stop callbacks ----------
-    def _on_ptt_press(self) -> None:
+    # ---------- Toggle / Hold / Auto-Stop callbacks ----------
+    def _on_hotkey_press(self) -> None:
         if self._busy_transcribing:
             return
 
@@ -523,7 +523,7 @@ class PushToTalkApp:
             tick += 1
             time.sleep(0.04)
 
-    def _on_ptt_cancel(self) -> None:
+    def _on_recording_cancel(self) -> None:
         if not self.recorder.is_recording:
             return
         self.recorder.stop()
@@ -539,7 +539,7 @@ class PushToTalkApp:
         self.hud.show("⏱️ 已達最長錄音上限，自動結束並辨識...", bg="#1E1E2E", accent="#F1C40F", waveform=False)
         self._finish_recording(ignore_short_tap=False)
 
-    def _on_ptt_release(self, held_ms: float) -> None:
+    def _on_hotkey_release(self, held_ms: float) -> None:
         mode = (self.cfg.recording_mode or "hold").lower()
         if mode in ("toggle", "auto_stop"):
             # In tap-to-start modes, releasing the key keeps recording running
@@ -579,14 +579,14 @@ class PushToTalkApp:
         threading.Thread(
             target=self._transcribe_and_paste,
             args=(audio_16k, duration),
-            name="ptt-transcribe",
+            name="breeze-transcribe",
             daemon=True,
         ).start()
 
     def _transcribe_and_paste(self, audio_16k, duration: float) -> None:
         self._busy_transcribing = True
         self._refresh_tray()
-        wav_path = self._temp_dir / f"ptt_{int(time.time() * 1000)}.wav"
+        wav_path = self._temp_dir / f"clip_{int(time.time() * 1000)}.wav"
 
         try:
             save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
@@ -705,7 +705,7 @@ class PushToTalkApp:
                 logger.exception("Mic test failed")
                 self.hud.show(f"⚠️ 測試失敗：{exc}", bg="#3B1D1D", accent="#E67E22", auto_hide_ms=3000)
 
-        threading.Thread(target=_run_test, name="ptt-mic-test", daemon=True).start()
+        threading.Thread(target=_run_test, name="breeze-mic-test", daemon=True).start()
 
     # ---------- Idle VRAM watcher ----------
     def _idle_watcher_loop(self) -> None:
@@ -941,7 +941,7 @@ class PushToTalkApp:
                     "$s.TargetPath = 'wscript.exe'; "
                     f"$s.Arguments = '\"{str(vbs)}\"'; "
                     f"$s.WorkingDirectory = '{str(APP_DIR)}'; "
-                    "$s.Description = 'Breeze-ASR-25 Push-to-Talk 繁中語音輸入'; "
+                    "$s.Description = 'Breeze Voice Input 繁中語音輸入'; "
                     "$s.Save()"
                 )
                 subprocess.run(
@@ -957,7 +957,7 @@ class PushToTalkApp:
         self._refresh_tray()
 
     def _quit(self, icon=None, item=None) -> None:
-        logger.info("Shutting down PTT application...")
+        logger.info("Shutting down Breeze Voice Input...")
         self._stop_event.set()
         self.hotkey_listener.stop()
         if self.recorder.is_recording:
@@ -969,7 +969,7 @@ class PushToTalkApp:
             self._tray.stop()
 
     def _restart(self, icon=None, item=None) -> None:
-        logger.info("Restarting PTT application...")
+        logger.info("Restarting Breeze Voice Input...")
         self._stop_event.set()
         self.hotkey_listener.stop()
         if self.recorder.is_recording:
@@ -982,14 +982,14 @@ class PushToTalkApp:
         try:
             flags = (CREATE_NO_WINDOW | DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP) if sys.platform == "win32" else 0
             subprocess.Popen(
-                [sys.executable, str(APP_DIR / "ptt_app.py"), "--wait-restart"],
+                [sys.executable, str(APP_DIR / "app.py"), "--wait-restart"],
                 cwd=str(APP_DIR),
                 close_fds=True,
                 creationflags=flags,
             )
-            logger.info("Spawned new PTT instance; exiting old instance.")
+            logger.info("Spawned new Breeze Voice Input instance; exiting old instance.")
         except Exception as exc:
-            logger.error("Failed to spawn restarted PTT instance: %s", exc)
+            logger.error("Failed to spawn restarted instance: %s", exc)
 
         if self._tray:
             self._tray.stop()
@@ -1198,7 +1198,7 @@ class PushToTalkApp:
         )
 
     def run(self) -> None:
-        logger.info("Launching Windows PTT Breeze-ASR-25 (hotkey=%s, model=%s)", self.cfg.hotkey, self.cfg.model_path)
+        logger.info("Launching Breeze Voice Input (hotkey=%s, asr=%s, llm=%s)", self.cfg.hotkey, self.cfg.asr_backend, self.cfg.llm_backend)
         self.hud.start()
         self.hotkey_listener.start()
 
@@ -1207,10 +1207,10 @@ class PushToTalkApp:
             if self.cfg.llm_polish_enabled:
                 self.polisher.start_async()
 
-        threading.Thread(target=self._idle_watcher_loop, name="ptt-idle-watcher", daemon=True).start()
+        threading.Thread(target=self._idle_watcher_loop, name="breeze-idle-watcher", daemon=True).start()
 
         self._tray = pystray.Icon(
-            name="breeze_ptt_asr",
+            name="breeze_voice_input",
             icon=_make_tray_icon(self._current_visual_state()),
             title="Breeze 語音輸入",
             menu=self._build_menu(),
@@ -1228,14 +1228,14 @@ def main() -> int:
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
         deadline = time.monotonic() + (5.0 if wait_restart else 0.0)
         while True:
-            handle = kernel32.CreateMutexW(None, False, "Local\\BreezePTTVoiceInput_SingleInstance")
+            handle = kernel32.CreateMutexW(None, False, "Local\\BreezeVoiceInput_SingleInstance")
             if ctypes.get_last_error() != 183:  # Not ERROR_ALREADY_EXISTS
                 _INSTANCE_MUTEX_HANDLE = handle
                 break
             if handle:
                 kernel32.CloseHandle(handle)
             if time.monotonic() >= deadline:
-                logger.warning("Another instance of PTT Breeze-ASR-25 is already running; exiting duplicate.")
+                logger.warning("Another instance of Breeze Voice Input is already running; exiting duplicate.")
                 return 0
             time.sleep(0.15)
 
@@ -1245,7 +1245,7 @@ def main() -> int:
         pass
 
     try:
-        app = PushToTalkApp()
+        app = VoiceInputApp()
         app.run()
         return 0
     finally:

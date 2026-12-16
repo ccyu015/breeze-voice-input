@@ -11,6 +11,8 @@ bin/
 # Local runtime state, logs & personal config
 config.json
 hotwords.txt
+voice_input.log*
+voice_input.pid
 ptt_voice_input.log*
 ptt_app.pid
 LOCAL_NOTES.md

@@ -37,7 +37,7 @@ def _extract_binaries_from_zip(zip_path: Path, target_dir: Path, names_filter: s
 
 
 def _download_file(url: str, dst: Path) -> None:
-    req = urllib.request.Request(url, headers={"User-Agent": "ptt-breeze-asr"})
+    req = urllib.request.Request(url, headers={"User-Agent": "breeze-voice-input/1.0"})
     with urllib.request.urlopen(req, timeout=300) as resp, dst.open("wb") as out:
         shutil.copyfileobj(resp, out, length=1024 * 1024)
 

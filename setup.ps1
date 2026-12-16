@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    One-click Windows installer for Local Traditional Chinese Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
+    One-click Windows installer for Breeze Voice Input (Breeze-ASR-25 + Qwen3.5-4B).
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\setup.ps1
     powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipLLM
