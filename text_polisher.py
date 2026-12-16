@@ -416,15 +416,23 @@ class LocalLLMPolisher:
         self._set_state("unloaded")
         return was_running
 
-    def polish(self, raw_text: str, timeout_s: float = 10.0) -> tuple[str, float, bool]:
-        """Run Layer-1 rules + optional Layer-2 Qwen2.5-3B polishing.
+    def polish(
+        self,
+        raw_text: str,
+        timeout_s: float = 10.0,
+        extra_replacements: dict[str, str] | None = None,
+    ) -> tuple[str, float, bool]:
+        """Run Layer-1 rules + optional Layer-2 LLM polishing.
 
         Returns (final_text, elapsed_seconds, used_llm).
         """
         enforce_tw = bool(getattr(self.cfg, "enforce_traditional_chinese", True))
+        replacements = dict(getattr(self.cfg, "custom_replacements", None) or {})
+        if extra_replacements:
+            replacements.update(extra_replacements)
         cleaned = clean_asr_rules(
             raw_text,
-            getattr(self.cfg, "custom_replacements", None),
+            replacements,
             enforce_traditional=enforce_tw,
         )
         if not self.cfg.llm_polish_enabled or not _needs_llm_polish(cleaned):
@@ -473,7 +481,7 @@ class LocalLLMPolisher:
             # Re-apply acronym/custom rules + Taiwan Traditional guard cleanly
             out = clean_asr_rules(
                 out,
-                getattr(self.cfg, "custom_replacements", None),
+                replacements,
                 enforce_traditional=enforce_tw,
             )
             self._last_used = time.monotonic()

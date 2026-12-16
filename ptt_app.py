@@ -27,8 +27,9 @@ from pystray import Menu, MenuItem
 
 from audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from clipboard_paste import paste_text_at_cursor, set_clipboard_text
-from config import APP_DIR, CONFIG_PATH, LOG_PATH, AppConfig, load_config, save_config
+from config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
 from hotkey_listener import HOTKEY_PRESETS, PushToTalkHotkeyListener
+from hotwords import HotwordsManager
 from hud_overlay import FloatingHUD
 from text_polisher import LocalLLMPolisher
 
@@ -327,7 +328,7 @@ class ASRWorkerManager:
         self._set_state("unloaded")
         return was_running
 
-    def transcribe(self, wav_path: Path) -> tuple[str, float]:
+    def transcribe(self, wav_path: Path, initial_prompt: str | None = None) -> tuple[str, float]:
         """Send WAV file to worker and return (transcribed_text, elapsed_seconds)."""
         if not self.wait_until_ready(timeout=90.0):
             raise RuntimeError(self._last_error or "模型載入失敗，請檢查日誌。")
@@ -346,7 +347,7 @@ class ASRWorkerManager:
                 "language": self.cfg.language,
                 "beam_size": self.cfg.beam_size,
                 "vad_filter": self.cfg.vad_filter,
-                "initial_prompt": self.cfg.initial_prompt,
+                "initial_prompt": initial_prompt if initial_prompt is not None else self.cfg.initial_prompt,
                 "opencc_s2twp": self.cfg.opencc_s2twp,
             }
             proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -370,6 +371,7 @@ class PushToTalkApp:
 
     def __init__(self) -> None:
         self.cfg = load_config()
+        self.hotwords = HotwordsManager(HOTWORDS_PATH)
         self.hud = FloatingHUD(enabled=self.cfg.show_hud)
         self.recorder = OnDemandRecorder(target_sr=self.cfg.target_sample_rate)
         self.worker = ASRWorkerManager(self.cfg, on_state_change=self._refresh_tray)
@@ -387,6 +389,7 @@ class PushToTalkApp:
         self._busy_transcribing = False
         self._recording_started_at = 0.0
         self._last_text: str = ""
+        self._history: list[str] = []
         self._last_visual_state: str = ""
         self._stop_event = threading.Event()
         self._tray: pystray.Icon | None = None
@@ -544,17 +547,19 @@ class PushToTalkApp:
             else:
                 self.hud.show("⚡ Breeze-ASR-25 辨識中...", bg="#1E1E2E", accent="#F1C40F")
 
-            raw_text, elapsed = self.worker.transcribe(wav_path)
+            prompt_with_hotwords = self.hotwords.build_initial_prompt(self.cfg.initial_prompt)
+            raw_text, elapsed = self.worker.transcribe(wav_path, initial_prompt=prompt_with_hotwords)
             if not raw_text:
                 logger.info("Empty transcription result (audio=%.2fs, infer=%.2fs)", duration, elapsed)
                 self.hud.show("🔇 未辨識到文字", bg="#262638", accent="#95A5A6", auto_hide_ms=1100)
                 return
 
             if self.cfg.llm_polish_enabled:
-                self.hud.show("✨ AI 潤飾去贅詞中...", bg="#1E1E2E", accent="#9B59B6")
-            text, polish_s, used_llm = self.polisher.polish(raw_text)
+                self.hud.show("✨ AI 校對去贅詞中...", bg="#1E1E2E", accent="#9B59B6")
+            repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
+            text, polish_s, used_llm = self.polisher.polish(raw_text, extra_replacements=repls)
 
-            self._last_text = text
+            self._record_history(text)
             output_text = text + (" " if self.cfg.trailing_space else "")
             ok = paste_text_at_cursor(
                 output_text,
@@ -618,8 +623,10 @@ class PushToTalkApp:
                 wav_path = self._temp_dir / "mic_test.wav"
                 save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
                 self.hud.show("⚡ 測試辨識中...", bg="#1E1E2E", accent="#F1C40F")
-                raw_text, elapsed = self.worker.transcribe(wav_path)
-                text, polish_s, _ = self.polisher.polish(raw_text) if raw_text else ("", 0.0, False)
+                prompt_with_hotwords = self.hotwords.build_initial_prompt(self.cfg.initial_prompt)
+                raw_text, elapsed = self.worker.transcribe(wav_path, initial_prompt=prompt_with_hotwords)
+                repls = self.hotwords.merged_replacements(self.cfg.custom_replacements)
+                text, polish_s, _ = self.polisher.polish(raw_text, extra_replacements=repls) if raw_text else ("", 0.0, False)
                 try:
                     wav_path.unlink()
                 except Exception:
@@ -692,13 +699,42 @@ class PushToTalkApp:
         except Exception:
             pass
 
-    def _copy_last_text(self, icon=None, item=None) -> None:
-        if not self._last_text:
-            self.hud.show("📋 目前沒有上一句辨識紀錄", bg="#262638", accent="#95A5A6", auto_hide_ms=1400)
+    def _record_history(self, text: str) -> None:
+        self._last_text = text
+        if not text:
             return
-        if set_clipboard_text(self._last_text, exclude_from_history=False):
-            preview = self._last_text if len(self._last_text) <= 22 else self._last_text[:21] + "…"
+        # Move to front if identical to an older item, keep latest 10 entries
+        self._history = [item for item in self._history if item != text]
+        self._history.insert(0, text)
+        del self._history[10:]
+
+    def _copy_text(self, text: str) -> None:
+        if not text:
+            self.hud.show("📋 目前沒有辨識紀錄", bg="#262638", accent="#95A5A6", auto_hide_ms=1400)
+            return
+        if set_clipboard_text(text, exclude_from_history=False):
+            preview = text if len(text) <= 22 else text[:21] + "…"
             self.hud.show(f"📋 已複製：{preview}", bg="#162920", accent="#2ECC71", auto_hide_ms=1600)
+
+    def _copy_last_text(self, icon=None, item=None) -> None:
+        self._copy_text(self._last_text)
+
+    def _copy_history_item(self, text: str):
+        def _handler(icon=None, item=None) -> None:
+            self._copy_text(text)
+        return _handler
+
+    def _open_hotwords(self, icon=None, item=None) -> None:
+        if not HOTWORDS_PATH.exists():
+            example = APP_DIR / "hotwords.example.txt"
+            if example.exists():
+                HOTWORDS_PATH.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+            else:
+                HOTWORDS_PATH.write_text("# 單行詞彙或 錯字=正字（儲存即生效）\n", encoding="utf-8")
+        try:
+            os.startfile(str(HOTWORDS_PATH))
+        except Exception as exc:
+            logger.error("Failed to open %s: %s", HOTWORDS_PATH, exc)
 
     def _on_tray_setup(self, icon: pystray.Icon) -> None:
         icon.visible = True
@@ -943,6 +979,14 @@ class PushToTalkApp:
             short = self._last_text if len(self._last_text) <= 14 else self._last_text[:13] + "…"
             last_preview = f"（{short}）"
 
+        history_items: list[MenuItem] = []
+        if self._history:
+            for idx, entry in enumerate(self._history, start=1):
+                short = entry if len(entry) <= 26 else entry[:25] + "…"
+                history_items.append(MenuItem(f"{idx}. {short}", self._copy_history_item(entry)))
+        else:
+            history_items.append(MenuItem("（尚無紀錄）", None, enabled=False))
+
         return Menu(
             MenuItem(self._status_text(), None, enabled=False),
             MenuItem(vram_label, self._toggle_vram),
@@ -951,6 +995,7 @@ class PushToTalkApp:
                 self._copy_last_text,
                 enabled=bool(self._last_text),
             ),
+            MenuItem(f"🕘 最近辨識紀錄（{len(self._history)} 筆）", Menu(*history_items)),
             Menu.SEPARATOR,
             MenuItem("🎙️ 切換麥克風", Menu(*mic_items)),
             MenuItem("🧪 測試目前麥克風（錄 3 秒）", self._test_microphone),
@@ -994,6 +1039,7 @@ class PushToTalkApp:
                 checked=lambda item: self.cfg.enforce_traditional_chinese,
             ),
             Menu.SEPARATOR,
+            MenuItem("📝 編輯熱詞與替換表 (hotwords.txt)", self._open_hotwords),
             MenuItem("⚙️ 開啟設定檔 (config.json)", self._open_file(CONFIG_PATH)),
             MenuItem("📄 開啟日誌檔", self._open_file(LOG_PATH)),
             MenuItem("🔁 重新啟動程式", self._restart),

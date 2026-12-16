@@ -10,6 +10,7 @@ bin/
 
 # Local runtime state, logs & personal config
 config.json
+hotwords.txt
 ptt_voice_input.log
 ptt_app.pid
 LOCAL_NOTES.md

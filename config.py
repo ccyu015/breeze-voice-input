@@ -7,6 +7,7 @@ from pathlib import Path
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = APP_DIR / "config.json"
+HOTWORDS_PATH = APP_DIR / "hotwords.txt"
 DEFAULT_MODEL_DIR = APP_DIR / "models" / "breeze-asr-25-ct2"
 DEFAULT_HF_REPO = "SoybeanMilk/faster-whisper-Breeze-ASR-25"
 DEFAULT_LLM_MODEL = APP_DIR / "models" / "Qwen3.5-4B-Q4_K_M.gguf"
