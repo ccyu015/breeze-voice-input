@@ -114,7 +114,7 @@ Global Hotkey (hotkey_listener.py)
 | Key | Default | Description |
 |---|---|---|
 | `asr_backend` | `"local"` | ASR backend (`"local"` Breeze-ASR-25, `"openai_compatible"` Groq/OpenAI Whisper API, or `"gemini"` Gemini Audio API) |
-| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | ASR API settings (empty key reads `BREEZE_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`) |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | ASR API settings (empty key reads `BREEZE_ASR_API_KEY`, or host-matched `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `GOOGLE_API_KEY`; Gemini ASR also reuses a Gemini `llm_api_key`) |
 | `preload_on_startup` | `false` | `false` = 0 MB VRAM on startup; loads on first hotkey press |
 | `idle_unload_minutes` | `5` | `>0` auto-unload after N idle minutes; `-1` after every paste; `0` manual only |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | Hotkey and mode (`"toggle"`, `"hold"`, `"auto_stop"`) |
@@ -122,7 +122,7 @@ Global Hotkey (hotkey_listener.py)
 | `beam_size` | `5` | Whisper `beam_size` parameter |
 | `initial_prompt` / `custom_replacements` | TW prompt / `{}` | Bias ASR toward domain terms / exact replacements (also editable in `hotwords.txt`) |
 | `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | Toggle proofreading and select `"local"` (Qwen3.5-4B) or `"openai_compatible"` API |
-| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API backend settings (empty key reads `BREEZE_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`) |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API backend settings (empty key reads `BREEZE_LLM_API_KEY`, or host-matched `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY`) |
 | `enforce_traditional_chinese` | `true` | Filter stray Simplified characters without altering Traditional words |
 | `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | Restore original clipboard / auto-use `Ctrl+Shift+V` or `Shift+Insert` in terminals |
 | `show_hud` / `play_beep` | `true` / `false` | Floating status pill and audio cues |

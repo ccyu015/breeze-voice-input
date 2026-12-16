@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -223,13 +224,25 @@ class LocalLLMPolisher:
         return str(getattr(self.cfg, "llm_backend", "local") or "local").strip().lower() == "openai_compatible"
 
     def _resolve_api_key(self) -> str:
+        """Resolve LLM API key strictly scoped to the target host to prevent cross-provider leakage."""
         key = str(getattr(self.cfg, "llm_api_key", "") or "").strip()
         if key:
             return key
-        for env_name in ("BREEZE_LLM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
-            val = os.environ.get(env_name, "").strip()
-            if val:
-                return val
+        explicit_env = os.environ.get("BREEZE_LLM_API_KEY", "").strip()
+        if explicit_env:
+            return explicit_env
+
+        base_url = str(getattr(self.cfg, "llm_api_base_url", "") or "").strip()
+        host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+        if host == "generativelanguage.googleapis.com":
+            for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
+                val = os.environ.get(env_name, "").strip()
+                if val:
+                    return val
+        elif host == "api.openai.com":
+            return os.environ.get("OPENAI_API_KEY", "").strip()
+        elif host == "api.groq.com":
+            return os.environ.get("GROQ_API_KEY", "").strip()
         return ""
 
     @property

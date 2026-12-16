@@ -114,7 +114,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 | 欄位 | 預設值 | 說明 |
 |---|---|---|
 | `asr_backend` | `"local"` | 語音辨識後端（`"local"` 本機 Breeze-ASR-25、`"openai_compatible"` Groq/OpenAI Whisper API、`"gemini"` Gemini 語音 API） |
-| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | 語音辨識 API 設定（`asr_api_key` 留空時會自動讀取 `BREEZE_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`） |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | 語音辨識 API 設定（`asr_api_key` 留空時會讀取 `BREEZE_ASR_API_KEY`，並依網域對應 `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY` / `GOOGLE_API_KEY`；Gemini ASR 亦支援共用 Gemini 的 `llm_api_key`） |
 | `preload_on_startup` | `false` | `false` 表示啟動時不預載（0 MB VRAM），首次按熱鍵才載入 |
 | `idle_unload_minutes` | `5` | `>0` 閒置 N 分鐘自動釋放 VRAM；`-1` 每次貼完立刻釋放；`0` 僅手動釋放 |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | 熱鍵與錄音模式（`"toggle"`、`"hold"`、`"auto_stop"`） |
@@ -122,7 +122,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 | `beam_size` | `5` | Whisper `beam_size` 參數 |
 | `initial_prompt` / `custom_replacements` | 繁中提示詞 / `{}` | 引導常見專有名詞辨識／固定詞彙替換表（亦可寫在 `hotwords.txt`） |
 | `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | 校對開關與後端（`"local"` 本機 Qwen3.5-4B 或 `"openai_compatible"` 雲端 API） |
-| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API 模式設定（`llm_api_key` 留空時會自動讀取環境變數 `BREEZE_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`） |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API 模式設定（`llm_api_key` 留空時會讀取 `BREEZE_LLM_API_KEY`，並依網域對應 `GEMINI_API_KEY` / `GOOGLE_API_KEY` / `OPENAI_API_KEY` / `GROQ_API_KEY`） |
 | `enforce_traditional_chinese` | `true` | 過濾偶發簡體字，同時保留台灣常用繁體字不誤改 |
 | `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | 貼上後還原原剪貼簿／終端機自動改用 `Ctrl+Shift+V` 或 `Shift+Insert` |
 | `show_hud` / `play_beep` | `true` / `false` | 底部浮動提示列與錄音提示音 |

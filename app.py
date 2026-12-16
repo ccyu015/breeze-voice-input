@@ -419,6 +419,13 @@ class VoiceInputApp:
 
     def __init__(self) -> None:
         self.cfg = load_config()
+        if not HOTWORDS_PATH.exists():
+            example = APP_DIR / "hotwords.example.txt"
+            if example.exists():
+                try:
+                    HOTWORDS_PATH.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+                except Exception:
+                    pass
         self.hotwords = HotwordsManager(HOTWORDS_PATH)
         self.hud = FloatingHUD(enabled=self.cfg.show_hud)
         self.recorder = OnDemandRecorder(target_sr=self.cfg.target_sample_rate)

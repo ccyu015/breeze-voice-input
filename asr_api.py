@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -21,28 +22,39 @@ from pathlib import Path
 logger = logging.getLogger("breeze.asr_api")
 
 
+def _hostname(url: str) -> str:
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
 def resolve_asr_api_key(cfg) -> str:
-    """Resolve ASR API key from config or environment variables."""
+    """Resolve ASR API key strictly scoped to the configured provider/host to prevent key leakage."""
     key = str(getattr(cfg, "asr_api_key", "") or "").strip()
     if key:
         return key
+    explicit_env = os.environ.get("BREEZE_ASR_API_KEY", "").strip()
+    if explicit_env:
+        return explicit_env
+
     backend = str(getattr(cfg, "asr_backend", "local") or "local").strip().lower()
     if backend == "gemini":
-        # Reuse GEMINI_API_KEY or llm_api_key if user already configured Gemini for proofreading
-        for env_name in ("BREEZE_ASR_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        for env_name in ("GEMINI_API_KEY", "GOOGLE_API_KEY"):
             val = os.environ.get(env_name, "").strip()
             if val:
                 return val
-        llm_url = str(getattr(cfg, "llm_api_base_url", "") or "").lower()
+        llm_host = _hostname(str(getattr(cfg, "llm_api_base_url", "") or ""))
         llm_key = str(getattr(cfg, "llm_api_key", "") or "").strip()
-        if llm_key and "generativelanguage.googleapis.com" in llm_url:
+        if llm_key and llm_host == "generativelanguage.googleapis.com":
             return llm_key
         return ""
 
-    for env_name in ("BREEZE_ASR_API_KEY", "GROQ_API_KEY", "OPENAI_API_KEY"):
-        val = os.environ.get(env_name, "").strip()
-        if val:
-            return val
+    host = _hostname(str(getattr(cfg, "asr_api_base_url", "") or ""))
+    if host == "api.groq.com":
+        return os.environ.get("GROQ_API_KEY", "").strip()
+    if host == "api.openai.com":
+        return os.environ.get("OPENAI_API_KEY", "").strip()
     return ""
 
 
