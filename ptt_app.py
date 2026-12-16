@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import json
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import subprocess
 import sys
@@ -34,12 +35,12 @@ from hotwords import HotwordsManager
 from hud_overlay import FloatingHUD
 from text_polisher import LocalLLMPolisher
 
-# Configure logging
+# Configure rotating file logging (caps total log disk usage at ~6 MB automatically)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     handlers=[
-        logging.FileHandler(LOG_PATH, encoding="utf-8"),
+        RotatingFileHandler(LOG_PATH, maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8"),
         logging.StreamHandler(sys.stderr),
     ],
 )
