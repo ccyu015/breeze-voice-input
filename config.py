@@ -50,16 +50,21 @@ class AppConfig:
     # Paste & clipboard
     restore_clipboard: bool = True
     paste_restore_delay_ms: int = 280
+    smart_terminal_paste: bool = True
     trailing_space: bool = False
 
-    # Local LLM post-processing (Qwen2.5-3B-Instruct GGUF via llama-server)
+    # LLM post-processing ("local" Qwen3.5-4B via llama-server, or "openai_compatible" API)
     llm_polish_enabled: bool = True
+    llm_backend: str = "local"  # "local" | "openai_compatible"
     llm_model_path: str = str(DEFAULT_LLM_MODEL)
     llm_server_path: str = str(DEFAULT_LLM_SERVER)
     llm_port: int = 18432
     llm_gpu_layers: int = 99
     llm_ctx_size: int = 1024
     llm_cpu_fallback: bool = True
+    llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    llm_api_model: str = "gemini-2.5-flash-lite"
+    llm_api_key: str = ""  # Optional; falls back to env PTT_LLM_API_KEY / GEMINI_API_KEY / OPENAI_API_KEY
     enforce_traditional_chinese: bool = True
     custom_replacements: dict[str, str] = field(default_factory=dict)
 

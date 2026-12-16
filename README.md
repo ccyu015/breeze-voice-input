@@ -9,10 +9,10 @@ Press a global hotkey to speak, then automatically transcribe, clean up, and pas
 ## Features
 
 - **Taiwanese Mandarin + Code-Switching ASR**: Uses `faster-whisper` with MediaTek Research's **`Breeze-ASR-25`** (CTranslate2 `int8_float16` on CUDA).
-- **Local LLM Cleanup & Proofreading**: Runs **`Qwen3.5-4B (Q4_K_M)`** via `llama.cpp` (CUDA 12.4) to remove filler words, fix obvious typos, add punctuation, and filter stray Simplified Chinese characters while preserving your original meaning.
+- **Local LLM or Cloud API Proofreading**: Runs **`Qwen3.5-4B (Q4_K_M)`** locally via `llama.cpp` (CUDA 12.4) to remove fillers, fix obvious typos, add punctuation, and filter stray Simplified characters—or switch in one click to any OpenAI-compatible API (Gemini, OpenAI, Groq, Ollama) using 0 MB extra VRAM.
 - **Full VRAM Reclamation**: Starts at **0 MB VRAM**; loads models on first use, unloads after 5 minutes idle, or unloads immediately from the system tray.
-- **Live Mic Sync & 3 Recording Modes**: Follows your current Windows default microphone automatically (or locks a specific device in the tray), keeps Bluetooth headsets in A2DP stereo when idle, and supports **Toggle**, **Hold (Push-to-Talk)**, and **Auto-Stop**.
-- **Clipboard Restore & Recovery**: Restores your original clipboard after pasting (without polluting Windows `Win+V` history), plus a **"Copy Last Result"** tray item if focus moved away before pasting.
+- **Live Mic Sync, Waveform HUD & 3 Modes**: Auto-follows your Windows default mic, shows a live symmetric audio waveform pill while recording, and supports **Toggle**, **Hold (Push-to-Talk)**, **Auto-Stop**, **`Esc` to cancel**, and a 180s runaway-recording safety limit.
+- **Clipboard Restore, Smart Terminal Paste & History**: Restores your original clipboard (without polluting `Win+V`), auto-detects terminals (`Ctrl+Shift+V` / `Shift+Insert`), detects elevated UAC windows safely, keeps a **Recent 10 History** tray menu, and supports hot-reloaded `hotwords.txt`.
 
 ---
 
@@ -23,7 +23,15 @@ Press a global hotkey to speak, then automatically transcribe, clean up, and pas
 - Python 3.11
 - NVIDIA GPU with CUDA 12 driver (8 GB VRAM recommended; automatic CPU fallback included)
 
-### Setup
+### One-Click Setup (Recommended)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+# Optional: skip downloading the 2.55 GB local LLM if you only want ASR or a cloud API backend
+# powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipLLM
+```
+
+### Manual Setup
 
 ```powershell
 # 1. Create an isolated virtual environment
@@ -38,28 +46,30 @@ python -m venv .venv
 # 4. Download llama.cpp CUDA 12.4 binary & Qwen3.5-4B-Q4_K_M.gguf (~2.55 GB)
 .\.venv\Scripts\python.exe download_llm.py
 
-# 5. (Optional) Copy example config (auto-generated on first launch if omitted)
+# 5. (Optional) Copy example config & hotwords (auto-created if omitted)
 Copy-Item config.example.json config.json
+Copy-Item hotwords.example.txt hotwords.txt
 ```
 
 ### Launch
-- **Background mode (no console window, recommended)**: Double-click `啟動語音輸入_背景.vbs` (or run `.\.venv\Scripts\pythonw.exe ptt_app.py`)
-- **Debug mode (with console)**: Double-click `啟動語音輸入.bat` (or run `.\.venv\Scripts\python.exe ptt_app.py`)
+- **Background mode (no console window, recommended)**: Double-click `start_background.vbs` (or `啟動語音輸入_背景.vbs`)
+- **Debug mode (with console)**: Double-click `start_console.bat` (or `啟動語音輸入.bat`)
 
 ---
 
 ## 2. Usage
 
-- **Default Hotkey**: **`Right Alt`** (switchable in tray to `F9`, `F8`, `CapsLock`, `Ctrl + Win`, `Right Ctrl`).
+- **Default Hotkey**: **`Right Alt`** (switchable in tray to `F9`, `F8`, `CapsLock`, `Ctrl + Win`, `Right Ctrl`). Press **`Esc`** while recording to cancel immediately without transcribing or pasting.
 - **Recording Modes** (switchable in tray):
-  - **Toggle (Default)**: Press once to start recording, press again to stop and paste.
+  - **Toggle (Default)**: Press once to start recording, press again to stop and paste (180s max-duration safety cap).
   - **Hold (Push-to-Talk)**: Hold to speak, release to paste.
   - **Auto-Stop**: Press once to start; automatically stops and pastes after ~1.8s of silence.
+- **Hotwords & Replacements (`hotwords.txt`)**: Open via tray menu; put one term per line (e.g. `Breeze-ASR-25`) or `typo=correct` rules—changes apply immediately without restarting.
 - **Tray Icon Status**: ⚪ Standby (0 MB VRAM) / 🟡 Loading or Processing / 🟢 Ready / 🔴 Recording / 🟠 Error.
 - **Usage Notes**:
   - **Bluetooth Headsets**: Using the same Bluetooth headset for both playback and mic briefly switches it from A2DP stereo to HFP mono while recording, returning to A2DP immediately afterward. Beep cues are disabled by default (`play_beep: false`).
   - **USB Audio Interfaces / Quiet Mics**: Built-in auto-gain helps quiet mics, but keeping Windows mic input volume at 90–100% avoids amplifying background noise.
-  - **Missed a Paste?**: Right-click the tray icon and choose **"Copy Last Result"**.
+  - **Elevated (UAC) Windows & Missed Pastes**: Windows UIPI prevents non-elevated apps from sending keystrokes to Administrator windows; when detected, the text is kept on the clipboard with a HUD reminder to press `Ctrl+V`. You can also recover any of your last 10 dictations from the tray's **Recent History** menu.
 
 ---
 
@@ -80,15 +90,16 @@ Global Hotkey (hotkey_listener.py)
 |---|---|
 | `ptt_app.py` | System tray controller, single-instance mutex, subprocess lifecycle, idle VRAM release, restart |
 | `config.py` / `config.example.json` | Config schema, relative path resolution, JSON persistence |
-| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` global hotkey hook |
-| `audio_recorder.py` | Live Windows default mic sync, multi-HostAPI fallback, resampling & auto-gain |
-| `clipboard_paste.py` | Win32 multi-format clipboard backup/restore & `SendInput Ctrl+V` |
-| `hud_overlay.py` | Non-focus-stealing bottom status pill |
+| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` global hotkey & active-recording `Esc` cancel hook |
+| `hotwords.py` / `hotwords.example.txt` | Hot-reloaded plain-text hotwords and `typo=correct` replacements |
+| `audio_recorder.py` | Live Windows default mic sync, multi-HostAPI fallback, resampling, live meter & auto-gain |
+| `clipboard_paste.py` | Win32 clipboard backup/restore, smart terminal paste (`Ctrl+Shift+V`/`Shift+Insert`), UAC detection |
+| `hud_overlay.py` | Non-focus-stealing bottom status pill with live Canvas waveform |
 | `cuda_env.py` | Registers `.venv` CUDA/cuDNN DLL paths before importing CTranslate2 |
 | `asr_worker.py` | Isolated `faster-whisper` GPU subprocess (JSONL IPC + Silero VAD) |
-| `text_polisher.py` | Rule cleanup, managed `llama-server.exe` client, Traditional Chinese guard |
+| `text_polisher.py` | Rule cleanup, local `llama-server.exe` & OpenAI-compatible API client, Traditional Chinese guard |
 | `transcribe_breeze.py` | Standalone one-shot batch transcription CLI (`TXT` / `SRT` / `JSON`, shares the same model) |
-| `download_model.py` / `download_llm.py` | Model and `llama.cpp` CUDA binary download scripts |
+| `setup.ps1` / `download_*.py` | One-click installer and model / `llama.cpp` CUDA binary downloaders |
 | `verify_setup.py` / `verify_llm.py` | Setup, inference, and VRAM release verification scripts |
 
 ### Developer Notes
@@ -105,11 +116,13 @@ Global Hotkey (hotkey_listener.py)
 | `preload_on_startup` | `false` | `false` = 0 MB VRAM on startup; loads on first hotkey press |
 | `idle_unload_minutes` | `5` | `>0` auto-unload after N idle minutes; `-1` after every paste; `0` manual only |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | Hotkey and mode (`"toggle"`, `"hold"`, `"auto_stop"`) |
+| `max_record_seconds` | `180` | Max recording safety cap in seconds (`0` = unlimited) |
 | `beam_size` | `5` | Whisper `beam_size` parameter |
-| `initial_prompt` / `custom_replacements` | TW prompt / `{}` | Bias ASR toward domain terms / exact string replacement map |
-| `llm_polish_enabled` | `true` | Enable/disable local `Qwen3.5-4B` cleanup & proofreading |
+| `initial_prompt` / `custom_replacements` | TW prompt / `{}` | Bias ASR toward domain terms / exact replacements (also editable in `hotwords.txt`) |
+| `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | Toggle proofreading and select `"local"` (Qwen3.5-4B) or `"openai_compatible"` API |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API backend settings (empty key reads `PTT_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`) |
 | `enforce_traditional_chinese` | `true` | Filter stray Simplified characters without altering Traditional words |
-| `restore_clipboard` | `true` | Restore original clipboard after pasting |
+| `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | Restore original clipboard / auto-use `Ctrl+Shift+V` or `Shift+Insert` in terminals |
 | `show_hud` / `play_beep` | `true` / `false` | Floating status pill and audio cues |
 
 ---

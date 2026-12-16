@@ -561,32 +561,43 @@ class PushToTalkApp:
 
             self._record_history(text)
             output_text = text + (" " if self.cfg.trailing_space else "")
-            ok = paste_text_at_cursor(
+            paste_res = paste_text_at_cursor(
                 output_text,
                 restore=self.cfg.restore_clipboard,
                 restore_delay_ms=self.cfg.paste_restore_delay_ms,
+                smart_terminal_paste=self.cfg.smart_terminal_paste,
             )
             if used_llm and text != raw_text:
                 logger.info(
-                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s): %s  ==>  %s",
+                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s/%s): %s  ==>  %s",
                     duration,
                     elapsed,
                     polish_s,
-                    ok,
+                    paste_res.ok,
+                    paste_res.method,
                     raw_text,
                     text,
                 )
             else:
                 logger.info(
-                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s): %s",
+                    "Transcribed (audio=%.2fs, asr=%.2fs, llm=%.2fs, paste=%s/%s): %s",
                     duration,
                     elapsed,
                     polish_s,
-                    ok,
+                    paste_res.ok,
+                    paste_res.method,
                     text,
                 )
-            preview = text if len(text) <= 24 else text[:23] + "…"
-            self.hud.show(f"✅ {preview}", bg="#162920", accent="#2ECC71", auto_hide_ms=1200)
+            if paste_res.uac_blocked:
+                self.hud.show(
+                    "🔒 目標視窗為系統管理員權限，文字已複製請按 Ctrl+V 貼上",
+                    bg="#3B2B15",
+                    accent="#F39C12",
+                    auto_hide_ms=2600,
+                )
+            else:
+                preview = text if len(text) <= 24 else text[:23] + "…"
+                self.hud.show(f"✅ {preview}", bg="#162920", accent="#2ECC71", auto_hide_ms=1200)
             if int(self.cfg.idle_unload_minutes or 0) == -1:
                 self.worker.unload_vram()
                 self.polisher.unload_vram()
@@ -790,6 +801,20 @@ class PushToTalkApp:
             self._refresh_tray()
         return _handler
 
+    def _select_llm_backend(self, backend: str, label: str):
+        def _handler(icon=None, item=None) -> None:
+            self.cfg.llm_backend = backend
+            save_config(self.cfg)
+            if backend == "openai_compatible":
+                self.polisher.unload_vram()
+                self.hud.show(f"🧠 已切換為 {label}（已釋放本機 LLM VRAM）", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=2000)
+            else:
+                if self.cfg.llm_polish_enabled and self.worker.is_loaded:
+                    self.polisher.start_async()
+                self.hud.show(f"🧠 已切換為 {label}", bg="#1E1E2E", accent="#9B59B6", auto_hide_ms=1800)
+            self._refresh_tray()
+        return _handler
+
     def _set_idle_unload(self, minutes: int):
         def _handler(icon=None, item=None) -> None:
             self.cfg.idle_unload_minutes = minutes
@@ -950,6 +975,23 @@ class PushToTalkApp:
             for m, label in rec_modes
         ]
 
+        # LLM backend submenu
+        llm_backends = [
+            ("local", "本機 GPU（Qwen3.5-4B，全離線）"),
+            ("openai_compatible", "雲端 / OpenAI 相容 API（0 MB VRAM）"),
+        ]
+        cur_backend = (self.cfg.llm_backend or "local").lower()
+        backend_short = "雲端 API" if cur_backend == "openai_compatible" else "本機 Qwen3.5-4B"
+        llm_backend_items = [
+            MenuItem(
+                label,
+                self._select_llm_backend(b, label),
+                checked=lambda item, val=b: (self.cfg.llm_backend or "local").lower() == val,
+                radio=True,
+            )
+            for b, label in llm_backends
+        ]
+
         # Idle auto-unload submenu
         idle_options = [
             (5, "閒置 5 分鐘自動釋放（推薦）"),
@@ -1003,10 +1045,11 @@ class PushToTalkApp:
             MenuItem(f"⌨️ 熱鍵 ({self.cfg.hotkey})", Menu(*hotkey_items)),
             Menu.SEPARATOR,
             MenuItem(
-                "✨ AI 潤飾／去贅詞 (Qwen3.5-4B)",
+                "✨ AI 校對／去贅詞",
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
             ),
+            MenuItem(f"🧠 校對後端（{backend_short}）", Menu(*llm_backend_items)),
             MenuItem(
                 "📋 保留原剪貼簿（貼上後還原，不覆蓋）",
                 self._toggle_bool_setting("restore_clipboard"),
@@ -1037,6 +1080,11 @@ class PushToTalkApp:
                 "🇹🇼 台灣繁體保護（過濾簡體字）",
                 self._toggle_bool_setting("enforce_traditional_chinese"),
                 checked=lambda item: self.cfg.enforce_traditional_chinese,
+            ),
+            MenuItem(
+                "🖥️ 終端機智慧貼上（Ctrl+Shift+V）",
+                self._toggle_bool_setting("smart_terminal_paste"),
+                checked=lambda item: self.cfg.smart_terminal_paste,
             ),
             Menu.SEPARATOR,
             MenuItem("📝 編輯熱詞與替換表 (hotwords.txt)", self._open_hotwords),

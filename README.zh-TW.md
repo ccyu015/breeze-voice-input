@@ -9,10 +9,10 @@
 ## 主要功能
 
 - **台灣繁中與中英夾雜辨識**：使用 `faster-whisper` 搭配聯發創新基地的 **`Breeze-ASR-25`**（CTranslate2 `int8_float16` CUDA 加速）。
-- **本機 LLM 去贅詞與校對**：以 `llama.cpp`（CUDA 12.4）執行 **`Qwen3.5-4B (Q4_K_M)`**，在保留原意的前提下移除口語贅詞、修正明顯同音錯字、補上標點，並過濾偶發的簡體字。
+- **本機 LLM 或雲端 API 校對**：預設以 `llama.cpp`（CUDA 12.4）執行本機 **`Qwen3.5-4B (Q4_K_M)`** 去贅詞、修錯字、補標點並過濾偶發簡體字；也可一鍵切換為 OpenAI 相容 API（如 Gemini / OpenAI / Groq / Ollama，0 MB 額外 VRAM）。
 - **完整釋放 VRAM**：開機常駐預設 **0 MB VRAM**；第一次按熱鍵才背景載入模型，閒置 5 分鐘自動卸載歸零，也可從系統匣隨時手動釋放。
-- **麥克風自動同步與三種錄音模式**：預設自動跟隨當下的 Windows 預設麥克風（也可在系統匣指定單一裝置），平時不佔用麥克風避免藍牙耳機被鎖在低音質模式；支援 **點擊開關（Toggle）**、**按住說話（Hold）** 與 **停頓自動結束（Auto-Stop）**。
-- **剪貼簿還原與防誤失**：貼上前自動備份原本剪貼簿（且不寫入 Windows `Win+V` 剪貼簿歷程），貼上後自動還原；若不小心把游標移開導致沒貼上，可從系統匣點 **「📋 複製上一句結果」** 找回文字。
+- **麥克風同步、波形回饋與三種錄音模式**：預設自動跟隨當下的 Windows 預設麥克風，錄音時顯示即時動態波形 HUD，支援 **點擊開關（Toggle）**、**按住說話（Hold）**、**停頓自動結束（Auto-Stop）**、**按 `Esc` 立即取消** 與 180 秒防忘關上限。
+- **剪貼簿還原、終端機貼上與歷史紀錄**：貼上後自動還原原剪貼簿（不洗版 `Win+V`）、自動偵測終端機改用 `Ctrl+Shift+V` / `Shift+Insert`、遇到系統管理員視窗主動保留文字於剪貼簿並提示；系統匣另提供 **最近 10 筆辨識紀錄** 與免重啟熱詞檔 `hotwords.txt`。
 
 ---
 
@@ -23,7 +23,15 @@
 - Python 3.11
 - NVIDIA GPU（支援 CUDA 12，建議 8 GB VRAM；VRAM 不足時會自動 fallback 至 CPU）
 
-### 安裝步驟
+### 一鍵安裝（推薦）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+# 若只打算用純 ASR 或改用雲端 API 校對，可跳過下載 2.55 GB 本機 LLM：
+# powershell -ExecutionPolicy Bypass -File .\setup.ps1 -SkipLLM
+```
+
+### 手動安裝步驟
 
 ```powershell
 # 1. 建立獨立虛擬環境
@@ -38,28 +46,30 @@ python -m venv .venv
 # 4. 下載 llama.cpp CUDA 12.4 執行檔與 Qwen3.5-4B-Q4_K_M.gguf（約 2.55 GB）
 .\.venv\Scripts\python.exe download_llm.py
 
-# 5. （選填）複製範例設定檔，未複製時首次啟動會自動建立
+# 5. （選填）複製範例設定與熱詞檔，未複製時首次啟動會自動建立
 Copy-Item config.example.json config.json
+Copy-Item hotwords.example.txt hotwords.txt
 ```
 
 ### 啟動方式
-- **背景啟動（無黑窗，日常建議）**：點兩下 `啟動語音輸入_背景.vbs`（或執行 `.\.venv\Scripts\pythonw.exe ptt_app.py`）
-- **除錯啟動（保留終端機視窗）**：點兩下 `啟動語音輸入.bat`（或執行 `.\.venv\Scripts\python.exe ptt_app.py`）
+- **背景啟動（無黑窗，日常建議）**：點兩下 `start_background.vbs` 或 `啟動語音輸入_背景.vbs`
+- **除錯啟動（保留終端機視窗）**：點兩下 `start_console.bat` 或 `啟動語音輸入.bat`
 
 ---
 
 ## 2. 使用說明
 
-- **預設熱鍵**：**`Right Alt`（右 Alt）**（可在系統匣改為 `F9`、`F8`、`CapsLock`、`Ctrl + Win`、`Right Ctrl`）。
+- **預設熱鍵**：**`Right Alt`（右 Alt）**（可在系統匣改為 `F9`、`F8`、`CapsLock`、`Ctrl + Win`、`Right Ctrl`）；錄音中途按 **`Esc`** 可直接取消，不送辨識也不貼上。
 - **錄音模式**（可在系統匣隨時切換）：
-  - **點擊開關（Toggle，預設）**：按一下開始錄音、再按一下結束並貼上。
+  - **點擊開關（Toggle，預設）**：按一下開始錄音、再按一下結束並貼上（含最長 180 秒安全上限）。
   - **按住說話（Hold / Push-to-Talk）**：按住說話、放開貼上。
   - **停頓自動結束（Auto-Stop）**：按一下開始說話，講完停頓約 1.8 秒自動結束並貼上。
+- **自訂熱詞與替換（`hotwords.txt`）**：從系統匣點 **「📝 編輯熱詞與替換表」**，每行寫一個專有名詞（如 `Breeze-ASR-25`）或 `錯字=正字`（如 `剪貼布=剪貼簿`），儲存後立即生效免重啟。
 - **系統匣圖示狀態**：⚪ 待命（0 MB VRAM）／🟡 載入或辨識中／🟢 就緒／🔴 錄音中／🟠 錯誤。
 - **使用注意事項**：
   - **藍牙耳機**：同一副藍牙耳機同時用於播放與收音時，錄音期間 Windows 會短暫切到 HFP 通話模式，錄完會立刻切回高音質 A2DP；預設關閉提示音（`play_beep: false`）以減少切換干擾。
   - **USB 音效卡或偏小聲的麥克風**：內建自動增益可拉升過小的音量，但仍建議先將 Windows 麥克風輸入音量調至 90–100%，避免軟體放大時連帶拉高環境底噪而影響辨識率。
-  - **游標移開沒貼到**：不用重講，直接對系統匣圖示按右鍵選 **「📋 複製上一句結果」** 即可。
+  - **系統管理員視窗（UAC）與遺失貼上**：Windows 安全性（UIPI）會阻擋一般權限程式對「以系統管理員身分執行」的視窗模擬按鍵；遇到這類視窗時程式會自動將辨識文字留在剪貼簿並於 HUD 提醒手動貼上。若只是游標移開沒貼到，也可從系統匣 **「🕘 最近辨識紀錄」** 隨時找回最近 10 句。
 
 ---
 
@@ -80,15 +90,16 @@ Copy-Item config.example.json config.json
 |---|---|
 | `ptt_app.py` | 系統匣主程式、單一實例鎖定（Mutex）、子行程生命週期、閒置釋放 VRAM 與原地重啟 |
 | `config.py` / `config.example.json` | 設定格式定義、相對路徑解析與 JSON 讀寫 |
-| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` 全域熱鍵監聽 |
-| `audio_recorder.py` | 同步 Windows 預設麥克風、多音訊介面 fallback、重新取樣與自動增益 |
-| `clipboard_paste.py` | Win32 剪貼簿多格式備份還原與 `SendInput Ctrl+V` |
-| `hud_overlay.py` | 不搶焦點的底部浮動狀態提示 |
+| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` 全域熱鍵與錄音中 `Esc` 取消監聽 |
+| `hotwords.py` / `hotwords.example.txt` | 免重啟熱詞提示與 `錯字=正字` 替換表載入器 |
+| `audio_recorder.py` | 同步 Windows 預設麥克風、多音訊介面 fallback、重新取樣、即時音量與自動增益 |
+| `clipboard_paste.py` | Win32 剪貼簿備份還原、終端機智慧貼上（`Ctrl+Shift+V`/`Shift+Insert`）與 UAC 偵測 |
+| `hud_overlay.py` | 不搶焦點的底部浮動提示列與即時動態音訊波形 |
 | `cuda_env.py` | 註冊 `.venv` 內的 CUDA / cuDNN DLL 路徑（須在載入 CTranslate2 前呼叫） |
 | `asr_worker.py` | 獨立 GPU 語音辨識子行程（JSONL 通訊＋Silero VAD） |
-| `text_polisher.py` | 規則清理、`llama-server.exe` 管理與台灣繁體字形保護 |
+| `text_polisher.py` | 規則清理、本機 `llama-server.exe` 與 OpenAI 相容 API 校對、台灣繁體字形保護 |
 | `transcribe_breeze.py` | 單次執行的批次音檔轉錄 CLI（輸出 `TXT` / `SRT` / `JSON`，共用同一份模型） |
-| `download_model.py` / `download_llm.py` | 模型與 `llama.cpp` CUDA 執行檔下載腳本 |
+| `setup.ps1` / `download_*.py` | 一鍵安裝腳本與模型／`llama.cpp` CUDA 執行檔下載腳本 |
 | `verify_setup.py` / `verify_llm.py` | 環境、推論與 VRAM 釋放驗證腳本 |
 
 ### 開發注意事項
@@ -105,11 +116,13 @@ Copy-Item config.example.json config.json
 | `preload_on_startup` | `false` | `false` 表示啟動時不預載（0 MB VRAM），首次按熱鍵才載入 |
 | `idle_unload_minutes` | `5` | `>0` 閒置 N 分鐘自動釋放 VRAM；`-1` 每次貼完立刻釋放；`0` 僅手動釋放 |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | 熱鍵與錄音模式（`"toggle"`、`"hold"`、`"auto_stop"`） |
+| `max_record_seconds` | `180` | 單次錄音最長秒數安全上限（`0` 為不限制） |
 | `beam_size` | `5` | Whisper `beam_size` 參數 |
-| `initial_prompt` / `custom_replacements` | 繁中提示詞 / `{}` | 引導常見專有名詞辨識／固定詞彙替換表 |
-| `llm_polish_enabled` | `true` | 是否啟用本機 `Qwen3.5-4B` 去贅詞與校對 |
+| `initial_prompt` / `custom_replacements` | 繁中提示詞 / `{}` | 引導常見專有名詞辨識／固定詞彙替換表（亦可寫在 `hotwords.txt`） |
+| `llm_polish_enabled` / `llm_backend` | `true` / `"local"` | 校對開關與後端（`"local"` 本機 Qwen3.5-4B 或 `"openai_compatible"` 雲端 API） |
+| `llm_api_base_url` / `llm_api_model` / `llm_api_key` | Gemini endpoint / `gemini-2.5-flash-lite` / `""` | API 模式設定（`llm_api_key` 留空時會自動讀取環境變數 `PTT_LLM_API_KEY` / `GEMINI_API_KEY` / `OPENAI_API_KEY`） |
 | `enforce_traditional_chinese` | `true` | 過濾偶發簡體字，同時保留台灣常用繁體字不誤改 |
-| `restore_clipboard` | `true` | 貼上後自動還原原本的剪貼簿內容 |
+| `restore_clipboard` / `smart_terminal_paste` | `true` / `true` | 貼上後還原原剪貼簿／終端機自動改用 `Ctrl+Shift+V` 或 `Shift+Insert` |
 | `show_hud` / `play_beep` | `true` / `false` | 底部浮動提示列與錄音提示音 |
 
 ---

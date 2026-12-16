@@ -205,7 +205,7 @@ def _needs_llm_polish(text: str) -> bool:
 
 
 class LocalLLMPolisher:
-    """Manages an isolated `llama-server.exe` GPU subprocess for Qwen2.5-3B polishing."""
+    """Manages local `llama-server.exe` GPU subprocess or an OpenAI-compatible API backend."""
 
     def __init__(self, cfg, on_state_change=None) -> None:
         self.cfg = cfg
@@ -219,15 +219,35 @@ class LocalLLMPolisher:
         self._last_used = time.monotonic()
 
     @property
+    def is_api_mode(self) -> bool:
+        return str(getattr(self.cfg, "llm_backend", "local") or "local").strip().lower() == "openai_compatible"
+
+    def _resolve_api_key(self) -> str:
+        key = str(getattr(self.cfg, "llm_api_key", "") or "").strip()
+        if key:
+            return key
+        for env_name in ("PTT_LLM_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+            val = os.environ.get(env_name, "").strip()
+            if val:
+                return val
+        return ""
+
+    @property
     def state(self) -> str:
+        if self.is_api_mode:
+            return "ready" if self.cfg.llm_polish_enabled else "unloaded"
         return self._state
 
     @property
     def device_info(self) -> str:
+        if self.is_api_mode:
+            return "API"
         return self._device_info
 
     @property
     def is_loaded(self) -> bool:
+        if self.is_api_mode:
+            return bool(self.cfg.llm_polish_enabled)
         with self._lock:
             return self._proc is not None and self._proc.poll() is None and self._state == "ready"
 
@@ -244,7 +264,7 @@ class LocalLLMPolisher:
                 pass
 
     def start_async(self) -> None:
-        if not self.cfg.llm_polish_enabled:
+        if not self.cfg.llm_polish_enabled or self.is_api_mode:
             return
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
@@ -381,6 +401,8 @@ class LocalLLMPolisher:
     def wait_until_ready(self, timeout: float = 45.0) -> bool:
         if not self.cfg.llm_polish_enabled:
             return False
+        if self.is_api_mode:
+            return True
         if self.is_loaded:
             return True
         self.start_async()
@@ -438,15 +460,38 @@ class LocalLLMPolisher:
         if not self.cfg.llm_polish_enabled or not _needs_llm_polish(cleaned):
             return cleaned, 0.0, False
 
-        if not self.wait_until_ready(timeout=45.0):
-            logger.warning("LLM polisher unavailable (%s); returning rule-cleaned text.", self._last_error)
-            return cleaned, 0.0, False
-
         t0 = time.perf_counter()
         messages = [*_FEW_SHOT_MESSAGES, {"role": "user", "content": cleaned}]
         max_tokens = max(48, min(384, int(len(cleaned) * 2.2) + 24))
-        body = json.dumps(
-            {
+
+        if self.is_api_mode:
+            api_key = self._resolve_api_key()
+            base_url = str(getattr(self.cfg, "llm_api_base_url", "") or "").strip().rstrip("/")
+            model_name = str(getattr(self.cfg, "llm_api_model", "gemini-2.5-flash-lite") or "gemini-2.5-flash-lite").strip()
+            if not base_url:
+                logger.warning("API mode enabled but llm_api_base_url is empty; returning rule-cleaned text.")
+                return cleaned, 0.0, False
+            is_localhost = "127.0.0.1" in base_url or "localhost" in base_url
+            if not api_key and not is_localhost:
+                logger.warning("API mode enabled but no API key found (config llm_api_key or env GEMINI_API_KEY/OPENAI_API_KEY).")
+                return cleaned, 0.0, False
+            endpoint = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+            payload_obj = {
+                "model": model_name,
+                "messages": messages,
+                "temperature": 0.05,
+                "max_tokens": max_tokens,
+                "stream": False,
+            }
+            headers = {"Content-Type": "application/json", "User-Agent": "ptt-voice-input/1.0"}
+            if api_key:
+                headers["Authorization"] = f"Bearer {api_key}"
+        else:
+            if not self.wait_until_ready(timeout=45.0):
+                logger.warning("LLM polisher unavailable (%s); returning rule-cleaned text.", self._last_error)
+                return cleaned, 0.0, False
+            endpoint = f"{self.base_url}/v1/chat/completions"
+            payload_obj = {
                 "model": "qwen3.5-4b",
                 "messages": messages,
                 "temperature": 0.05,
@@ -454,16 +499,11 @@ class LocalLLMPolisher:
                 "repeat_penalty": 1.05,
                 "max_tokens": max_tokens,
                 "stream": False,
-            },
-            ensure_ascii=False,
-        ).encode("utf-8")
+            }
+            headers = {"Content-Type": "application/json"}
 
-        req = urllib.request.Request(
-            f"{self.base_url}/v1/chat/completions",
-            data=body,
-            headers={"Content-Type": "application/json"},
-            method="POST",
-        )
+        body = json.dumps(payload_obj, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(endpoint, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))

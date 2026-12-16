@@ -4,13 +4,16 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as wintypes
 import logging
+import os
 import threading
 import time
+from dataclasses import dataclass
 
 logger = logging.getLogger("ptt.clipboard")
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
 
 CF_TEXT = 1
 CF_BITMAP = 2
@@ -46,6 +49,40 @@ VK_MENU = 0x12
 VK_LMENU = 0xA4
 VK_RMENU = 0xA5
 VK_SHIFT = 0x10
+VK_INSERT = 0x2D
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_ELEVATION = 20
+ERROR_ACCESS_DENIED = 5
+
+# Terminal emulators where Ctrl+Shift+V or Shift+Insert pastes reliably
+_CTRL_SHIFT_V_TERMINALS = {
+    "windowsterminal.exe",
+    "wt.exe",
+    "alacritty.exe",
+    "wezterm-gui.exe",
+    "kitty.exe",
+    "conemu.exe",
+    "conemu64.exe",
+    "hyper.exe",
+    "tabby.exe",
+}
+_SHIFT_INSERT_TERMINALS = {
+    "mintty.exe",
+    "putty.exe",
+}
+
+
+@dataclass(frozen=True)
+class PasteResult:
+    ok: bool
+    method: str = "ctrl+v"
+    target_process: str = ""
+    uac_blocked: bool = False
+
+    def __bool__(self) -> bool:
+        return self.ok
 
 # Proper 64-bit Win32 signatures
 user32.OpenClipboard.argtypes = [wintypes.HWND]
@@ -66,6 +103,24 @@ user32.GetClipboardSequenceNumber.argtypes = []
 user32.GetClipboardSequenceNumber.restype = wintypes.DWORD
 user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.GetForegroundWindow.argtypes = []
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+kernel32.OpenProcess.restype = wintypes.HANDLE
+kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+kernel32.CloseHandle.restype = wintypes.BOOL
+kernel32.GetCurrentProcess.argtypes = []
+kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
+
+advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+advapi32.OpenProcessToken.restype = wintypes.BOOL
+advapi32.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+advapi32.GetTokenInformation.restype = wintypes.BOOL
 
 kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
 kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
@@ -263,44 +318,142 @@ def _make_key_input(vk: int, key_up: bool = False) -> INPUT:
     )
 
 
-def send_ctrl_v() -> None:
-    """Release any stray Alt modifier and inject a clean Ctrl+V chord."""
+def _is_process_handle_elevated(h_proc: wintypes.HANDLE) -> bool:
+    h_tok = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(h_proc, TOKEN_QUERY, ctypes.byref(h_tok)):
+        return False
+    try:
+        elev = wintypes.DWORD(0)
+        ret_len = wintypes.DWORD(0)
+        if advapi32.GetTokenInformation(h_tok, TOKEN_ELEVATION, ctypes.byref(elev), ctypes.sizeof(elev), ctypes.byref(ret_len)):
+            return bool(elev.value)
+        return False
+    finally:
+        kernel32.CloseHandle(h_tok)
+
+
+def is_current_process_elevated() -> bool:
+    return _is_process_handle_elevated(kernel32.GetCurrentProcess())
+
+
+def inspect_foreground_window() -> tuple[str, bool]:
+    """Return (foreground_exe_lowercase, target_is_elevated)."""
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return "", False
+    pid = wintypes.DWORD(0)
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    if not pid.value:
+        return "", False
+
+    h_proc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid.value)
+    if not h_proc:
+        err = ctypes.get_last_error()
+        # Non-elevated process gets ERROR_ACCESS_DENIED when probing an elevated/protected process
+        return "", (err == ERROR_ACCESS_DENIED)
+    try:
+        buf = ctypes.create_unicode_buffer(512)
+        size = wintypes.DWORD(len(buf))
+        exe_name = ""
+        if kernel32.QueryFullProcessImageNameW(h_proc, 0, buf, ctypes.byref(size)):
+            exe_name = os.path.basename(buf.value).lower()
+        elevated = _is_process_handle_elevated(h_proc)
+        return exe_name, elevated
+    finally:
+        kernel32.CloseHandle(h_proc)
+
+
+def send_paste_chord(method: str = "ctrl+v") -> None:
+    """Release stray Alt/Shift modifiers and inject Ctrl+V, Ctrl+Shift+V, or Shift+Insert."""
     inputs: list[INPUT] = []
-    # Ensure Alt/Shift aren't logically stuck when pasting right after PTT release
     for mod_vk in (VK_RMENU, VK_LMENU, VK_MENU, VK_SHIFT):
         if user32.GetAsyncKeyState(mod_vk) & 0x8000:
             inputs.append(_make_key_input(mod_vk, key_up=True))
 
-    inputs.extend(
-        [
-            _make_key_input(VK_CONTROL, key_up=False),
-            _make_key_input(VK_V, key_up=False),
-            _make_key_input(VK_V, key_up=True),
-            _make_key_input(VK_CONTROL, key_up=True),
-        ]
-    )
+    if method == "ctrl+shift+v":
+        inputs.extend(
+            [
+                _make_key_input(VK_CONTROL, key_up=False),
+                _make_key_input(VK_SHIFT, key_up=False),
+                _make_key_input(VK_V, key_up=False),
+                _make_key_input(VK_V, key_up=True),
+                _make_key_input(VK_SHIFT, key_up=True),
+                _make_key_input(VK_CONTROL, key_up=True),
+            ]
+        )
+    elif method == "shift+insert":
+        inputs.extend(
+            [
+                _make_key_input(VK_SHIFT, key_up=False),
+                _make_key_input(VK_INSERT, key_up=False),
+                _make_key_input(VK_INSERT, key_up=True),
+                _make_key_input(VK_SHIFT, key_up=True),
+            ]
+        )
+    else:
+        inputs.extend(
+            [
+                _make_key_input(VK_CONTROL, key_up=False),
+                _make_key_input(VK_V, key_up=False),
+                _make_key_input(VK_V, key_up=True),
+                _make_key_input(VK_CONTROL, key_up=True),
+            ]
+        )
+
     arr = (INPUT * len(inputs))(*inputs)
     sent = user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
     if sent != len(inputs):
-        logger.warning("SendInput sent %d/%d events (err=%d)", sent, len(inputs), ctypes.get_last_error())
+        logger.warning("SendInput (%s) sent %d/%d events (err=%d)", method, sent, len(inputs), ctypes.get_last_error())
+
+
+def send_ctrl_v() -> None:
+    """Release any stray Alt modifier and inject a clean Ctrl+V chord."""
+    send_paste_chord("ctrl+v")
 
 
 def paste_text_at_cursor(
     text: str,
     restore: bool = True,
     restore_delay_ms: int = 280,
-) -> bool:
-    """Copy text to clipboard, paste via Ctrl+V, and optionally restore previous clipboard."""
+    smart_terminal_paste: bool = True,
+) -> PasteResult:
+    """Copy text to clipboard, paste cleanly into normal/terminal windows, and optionally restore clipboard.
+
+    If the foreground window runs elevated (UAC Administrator) while this app runs non-elevated,
+    Windows UIPI blocks SendInput; in that case we keep the text in the clipboard and report `uac_blocked=True`.
+    """
     if not text:
-        return False
+        return PasteResult(ok=False, method="none")
+
+    exe_name, target_elevated = inspect_foreground_window()
+    if target_elevated and not is_current_process_elevated():
+        # UIPI would silently drop SendInput; keep text on clipboard so user can manually Ctrl+V
+        copied = set_clipboard_text(text, exclude_from_history=False)
+        logger.warning(
+            "Foreground window '%s' is elevated (UAC); copied text to clipboard without SendInput.",
+            exe_name or "unknown",
+        )
+        return PasteResult(
+            ok=False,
+            method="clipboard_only",
+            target_process=exe_name,
+            uac_blocked=copied,
+        )
+
+    method = "ctrl+v"
+    if smart_terminal_paste and exe_name:
+        if exe_name in _SHIFT_INSERT_TERMINALS:
+            method = "shift+insert"
+        elif exe_name in _CTRL_SHIFT_V_TERMINALS:
+            method = "ctrl+shift+v"
 
     saved = snapshot_clipboard() if restore else {}
     if not set_clipboard_text(text, exclude_from_history=restore):
-        return False
+        return PasteResult(ok=False, method=method, target_process=exe_name)
 
     seq_after_set = user32.GetClipboardSequenceNumber()
     time.sleep(0.025)
-    send_ctrl_v()
+    send_paste_chord(method)
 
     if restore:
         delay_s = max(0.08, restore_delay_ms / 1000.0)
@@ -312,4 +465,4 @@ def paste_text_at_cursor(
                 restore_clipboard(saved)
 
         threading.Thread(target=_restore_later, name="ptt-clip-restore", daemon=True).start()
-    return True
+    return PasteResult(ok=True, method=method, target_process=exe_name)
