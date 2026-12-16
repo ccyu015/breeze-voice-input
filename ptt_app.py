@@ -1108,56 +1108,59 @@ class PushToTalkApp:
             )
         )
 
-        last_preview = ""
+        history_label = f"🕘 最近辨識紀錄（{len(self._history)} 筆）"
         if self._last_text:
             short = self._last_text if len(self._last_text) <= 14 else self._last_text[:13] + "…"
-            last_preview = f"（{short}）"
+            history_label = f"🕘 最近紀錄：{short}"
 
         history_items: list[MenuItem] = []
         if self._history:
             for idx, entry in enumerate(self._history, start=1):
-                short = entry if len(entry) <= 26 else entry[:25] + "…"
+                short = entry if len(entry) <= 28 else entry[:27] + "…"
                 history_items.append(MenuItem(f"{idx}. {short}", self._copy_history_item(entry)))
         else:
-            history_items.append(MenuItem("（尚無紀錄）", None, enabled=False))
+            history_items.append(MenuItem("（尚無辨識紀錄）", None, enabled=False))
 
-        return Menu(
-            MenuItem(self._status_text(), None, enabled=False),
-            MenuItem(vram_label, self._toggle_vram),
-            MenuItem(
-                f"📋 複製上一句結果{last_preview}",
-                self._copy_last_text,
-                enabled=bool(self._last_text),
-            ),
-            MenuItem(f"🕘 最近辨識紀錄（{len(self._history)} 筆）", Menu(*history_items)),
-            Menu.SEPARATOR,
+        audio_menu = Menu(
             MenuItem("🎙️ 切換麥克風", Menu(*mic_items)),
-            MenuItem("🧪 測試目前麥克風（錄 3 秒）", self._test_microphone),
             MenuItem(f"🎚️ 錄音模式（{mode_labels.get(cur_mode, cur_mode)}）", Menu(*mode_items)),
             MenuItem(f"⌨️ 熱鍵 ({self.cfg.hotkey})", Menu(*hotkey_items)),
             Menu.SEPARATOR,
+            MenuItem("🧪 測試目前麥克風（錄 3 秒）", self._test_microphone),
+        )
+
+        model_menu = Menu(
             MenuItem(f"🗣️ 語音辨識後端（{asr_short}）", Menu(*asr_backend_items)),
             MenuItem(
-                "✨ AI 校對／去贅詞",
+                "✨ 啟用 AI 校對／去贅詞",
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
             ),
             MenuItem(f"🧠 後處理校對後端（{backend_short}）", Menu(*llm_backend_items)),
-            MenuItem(
-                "📋 保留原剪貼簿（貼上後還原，不覆蓋）",
-                self._toggle_bool_setting("restore_clipboard"),
-                checked=lambda item: self.cfg.restore_clipboard,
-            ),
+            Menu.SEPARATOR,
             MenuItem("⏱️ 閒置自動釋放 VRAM", Menu(*idle_items)),
             MenuItem(
                 "⚡ 啟動時預載模型到 GPU",
                 self._toggle_bool_setting("preload_on_startup"),
                 checked=lambda item: self.cfg.preload_on_startup,
             ),
+        )
+
+        settings_menu = Menu(
             MenuItem(
-                "📌 Windows 開機自動啟動",
-                self._toggle_autostart,
-                checked=lambda item: self._is_autostart_enabled(),
+                "📋 保留原剪貼簿（貼上後還原）",
+                self._toggle_bool_setting("restore_clipboard"),
+                checked=lambda item: self.cfg.restore_clipboard,
+            ),
+            MenuItem(
+                "🖥️ 終端機智慧貼上（Ctrl+Shift+V）",
+                self._toggle_bool_setting("smart_terminal_paste"),
+                checked=lambda item: self.cfg.smart_terminal_paste,
+            ),
+            MenuItem(
+                "🇹🇼 台灣繁體保護（過濾簡體字）",
+                self._toggle_bool_setting("enforce_traditional_chinese"),
+                checked=lambda item: self.cfg.enforce_traditional_chinese,
             ),
             MenuItem(
                 "💬 顯示浮動狀態提示 (HUD)",
@@ -1169,20 +1172,27 @@ class PushToTalkApp:
                 self._toggle_bool_setting("play_beep"),
                 checked=lambda item: self.cfg.play_beep,
             ),
+            Menu.SEPARATOR,
             MenuItem(
-                "🇹🇼 台灣繁體保護（過濾簡體字）",
-                self._toggle_bool_setting("enforce_traditional_chinese"),
-                checked=lambda item: self.cfg.enforce_traditional_chinese,
-            ),
-            MenuItem(
-                "🖥️ 終端機智慧貼上（Ctrl+Shift+V）",
-                self._toggle_bool_setting("smart_terminal_paste"),
-                checked=lambda item: self.cfg.smart_terminal_paste,
+                "📌 Windows 開機自動啟動",
+                self._toggle_autostart,
+                checked=lambda item: self._is_autostart_enabled(),
             ),
             Menu.SEPARATOR,
             MenuItem("📝 編輯熱詞與替換表 (hotwords.txt)", self._open_hotwords),
             MenuItem("⚙️ 開啟設定檔 (config.json)", self._open_file(CONFIG_PATH)),
             MenuItem("📄 開啟日誌檔", self._open_file(LOG_PATH)),
+        )
+
+        return Menu(
+            MenuItem(self._status_text(), None, enabled=False),
+            MenuItem(vram_label, self._toggle_vram),
+            MenuItem(history_label, Menu(*history_items)),
+            Menu.SEPARATOR,
+            MenuItem("🎙️ 麥克風與錄音", audio_menu),
+            MenuItem("🤖 模型與校對", model_menu),
+            MenuItem("⚙️ 偏好設定與檔案", settings_menu),
+            Menu.SEPARATOR,
             MenuItem("🔁 重新啟動程式", self._restart),
             MenuItem("❌ 離開並釋放 VRAM", self._quit),
         )
