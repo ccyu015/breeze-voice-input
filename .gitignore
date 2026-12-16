@@ -1,0 +1,20 @@
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+.cache/
+
+# Downloaded models & native binaries (users fetch via download_model.py / download_llm.py)
+models/
+bin/
+
+# Local runtime state, logs & personal config
+config.json
+ptt_voice_input.log
+ptt_app.pid
+LOCAL_NOTES.md
+
+# Temporary audio
+*.wav
+*.mp3
+*.tmp
