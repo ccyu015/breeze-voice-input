@@ -1,4 +1,5 @@
 {
+  "asr_backend": "local",
   "model_path": "models/breeze-asr-25-ct2",
   "hf_repo_id": "SoybeanMilk/faster-whisper-Breeze-ASR-25",
   "device": "cuda",
@@ -8,6 +9,10 @@
   "beam_size": 5,
   "vad_filter": true,
   "initial_prompt": "以下是台灣繁體中文語音，可能夾雜英文單字與專有名詞。",
+  "asr_api_base_url": "https://api.groq.com/openai/v1",
+  "asr_api_model": "whisper-large-v3-turbo",
+  "asr_gemini_model": "gemini-2.5-flash-lite",
+  "asr_api_key": "",
   "opencc_s2twp": false,
   "preload_on_startup": false,
   "idle_unload_minutes": 5,

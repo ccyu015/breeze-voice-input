@@ -8,8 +8,8 @@
 
 ## 主要功能
 
-- **台灣繁中與中英夾雜辨識**：使用 `faster-whisper` 搭配聯發創新基地的 **`Breeze-ASR-25`**（CTranslate2 `int8_float16` CUDA 加速）。
-- **本機 LLM 或雲端 API 校對**：預設以 `llama.cpp`（CUDA 12.4）執行本機 **`Qwen3.5-4B (Q4_K_M)`** 去贅詞、修錯字、補標點並過濾偶發簡體字；也可一鍵切換為 OpenAI 相容 API（如 Gemini / OpenAI / Groq / Ollama，0 MB 額外 VRAM）。
+- **語音辨識可自由切換本機或雲端**：預設使用本機 `faster-whisper` + 聯發創新基地 **`Breeze-ASR-25`**（CTranslate2 `int8_float16` CUDA 加速）；也可獨立切換為 **OpenAI / Groq Whisper API** 或 **Google Gemini 語音 API**（0 MB 顯卡佔用）。
+- **後處理校對獨立切換本機或雲端**：預設以 `llama.cpp`（CUDA 12.4）執行本機 **`Qwen3.5-4B (Q4_K_M)`** 去贅詞、修錯字、補標點並過濾偶發簡體字；也可獨立切換為任何 OpenAI 相容 API（Gemini / OpenAI / Groq / Ollama）。
 - **完整釋放 VRAM**：開機常駐預設 **0 MB VRAM**；第一次按熱鍵才背景載入模型，閒置 5 分鐘自動卸載歸零，也可從系統匣隨時手動釋放。
 - **麥克風同步、波形回饋與三種錄音模式**：預設自動跟隨當下的 Windows 預設麥克風，錄音時顯示即時動態波形 HUD，支援 **點擊開關（Toggle）**、**按住說話（Hold）**、**停頓自動結束（Auto-Stop）**、**按 `Esc` 立即取消** 與 180 秒防忘關上限。
 - **剪貼簿還原、終端機貼上與歷史紀錄**：貼上後自動還原原剪貼簿（不洗版 `Win+V`）、自動偵測終端機改用 `Ctrl+Shift+V` / `Shift+Insert`、遇到系統管理員視窗主動保留文字於剪貼簿並提示；系統匣另提供 **最近 10 筆辨識紀錄** 與免重啟熱詞檔 `hotwords.txt`。
@@ -96,7 +96,7 @@ Copy-Item hotwords.example.txt hotwords.txt
 | `clipboard_paste.py` | Win32 剪貼簿備份還原、終端機智慧貼上（`Ctrl+Shift+V`/`Shift+Insert`）與 UAC 偵測 |
 | `hud_overlay.py` | 不搶焦點的底部浮動提示列與即時動態音訊波形 |
 | `cuda_env.py` | 註冊 `.venv` 內的 CUDA / cuDNN DLL 路徑（須在載入 CTranslate2 前呼叫） |
-| `asr_worker.py` | 獨立 GPU 語音辨識子行程（JSONL 通訊＋Silero VAD） |
+| `asr_worker.py` / `asr_api.py` | 獨立 GPU 語音辨識子行程（Breeze-ASR-25）與雲端 ASR 客戶端（OpenAI·Groq / Gemini） |
 | `text_polisher.py` | 規則清理、本機 `llama-server.exe` 與 OpenAI 相容 API 校對、台灣繁體字形保護 |
 | `transcribe_breeze.py` | 單次執行的批次音檔轉錄 CLI（輸出 `TXT` / `SRT` / `JSON`，共用同一份模型） |
 | `setup.ps1` / `download_*.py` | 一鍵安裝腳本與模型／`llama.cpp` CUDA 執行檔下載腳本 |
@@ -113,6 +113,8 @@ Copy-Item hotwords.example.txt hotwords.txt
 
 | 欄位 | 預設值 | 說明 |
 |---|---|---|
+| `asr_backend` | `"local"` | 語音辨識後端（`"local"` 本機 Breeze-ASR-25、`"openai_compatible"` Groq/OpenAI Whisper API、`"gemini"` Gemini 語音 API） |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | 語音辨識 API 設定（`asr_api_key` 留空時會自動讀取 `PTT_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`） |
 | `preload_on_startup` | `false` | `false` 表示啟動時不預載（0 MB VRAM），首次按熱鍵才載入 |
 | `idle_unload_minutes` | `5` | `>0` 閒置 N 分鐘自動釋放 VRAM；`-1` 每次貼完立刻釋放；`0` 僅手動釋放 |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | 熱鍵與錄音模式（`"toggle"`、`"hold"`、`"auto_stop"`） |

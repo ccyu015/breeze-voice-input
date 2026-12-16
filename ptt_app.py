@@ -25,6 +25,7 @@ import pystray
 from PIL import Image, ImageDraw
 from pystray import Menu, MenuItem
 
+from asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_openai_compatible
 from audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
 from clipboard_paste import paste_text_at_cursor, set_clipboard_text
 from config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
@@ -163,11 +164,25 @@ class ASRWorkerManager:
         self._last_error = ""
 
     @property
+    def backend(self) -> str:
+        return str(getattr(self.cfg, "asr_backend", "local") or "local").strip().lower()
+
+    @property
+    def is_api_mode(self) -> bool:
+        return self.backend in ("openai_compatible", "gemini")
+
+    @property
     def state(self) -> str:
+        if self.is_api_mode:
+            return "ready"
         return self._state
 
     @property
     def device_info(self) -> str:
+        if self.backend == "gemini":
+            return "Gemini API"
+        if self.backend == "openai_compatible":
+            return "Whisper API"
         return self._device_info
 
     @property
@@ -176,8 +191,15 @@ class ASRWorkerManager:
 
     @property
     def is_loaded(self) -> bool:
+        if self.is_api_mode:
+            return True
         with self._lock:
             return self._proc is not None and self._proc.poll() is None and self._state == "ready"
+
+    @property
+    def has_local_process(self) -> bool:
+        with self._lock:
+            return self._proc is not None and self._proc.poll() is None
 
     def _set_state(self, state: str) -> None:
         self._state = state
@@ -187,7 +209,9 @@ class ASRWorkerManager:
             pass
 
     def start_async(self) -> None:
-        """Spawn the GPU worker process in background if not already running/loading."""
+        """Spawn the GPU worker process in background if running in local ASR mode."""
+        if self.is_api_mode:
+            return
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 return
@@ -329,7 +353,30 @@ class ASRWorkerManager:
         return was_running
 
     def transcribe(self, wav_path: Path, initial_prompt: str | None = None) -> tuple[str, float]:
-        """Send WAV file to worker and return (transcribed_text, elapsed_seconds)."""
+        """Transcribe WAV via configured ASR backend (local faster-whisper, OpenAI/Groq API, or Gemini API)."""
+        prompt = initial_prompt if initial_prompt is not None else self.cfg.initial_prompt
+        if self.backend == "openai_compatible":
+            text, elapsed = transcribe_via_openai_compatible(
+                wav_path=wav_path,
+                base_url=self.cfg.asr_api_base_url,
+                model=self.cfg.asr_api_model,
+                api_key=resolve_asr_api_key(self.cfg),
+                language=self.cfg.language,
+                initial_prompt=prompt,
+            )
+            self._last_used = time.monotonic()
+            return text, elapsed
+
+        if self.backend == "gemini":
+            text, elapsed = transcribe_via_gemini(
+                wav_path=wav_path,
+                model=self.cfg.asr_gemini_model,
+                api_key=resolve_asr_api_key(self.cfg),
+                initial_prompt=prompt,
+            )
+            self._last_used = time.monotonic()
+            return text, elapsed
+
         if not self.wait_until_ready(timeout=90.0):
             raise RuntimeError(self._last_error or "模型載入失敗，請檢查日誌。")
 
@@ -542,7 +589,9 @@ class PushToTalkApp:
 
         try:
             save_wav_16k(audio_16k, wav_path, sample_rate=self.cfg.target_sample_rate)
-            if not self.worker.is_loaded:
+            if self.worker.is_api_mode:
+                self.hud.show(f"☁️ {self.worker.device_info} 語音辨識中...", bg="#1E1E2E", accent="#3498DB")
+            elif not self.worker.is_loaded:
                 self.hud.show("⏳ 正在載入 Breeze-ASR-25 到 GPU...", bg="#1E1E2E", accent="#F1C40F")
             else:
                 self.hud.show("⚡ Breeze-ASR-25 辨識中...", bg="#1E1E2E", accent="#F1C40F")
@@ -663,10 +712,10 @@ class PushToTalkApp:
             mins = int(self.cfg.idle_unload_minutes or 0)
             if mins <= 0:
                 continue
-            if (self.worker.is_loaded or self.polisher.is_loaded) and not self.recorder.is_recording and not self._busy_transcribing:
+            if self._has_any_local_vram_loaded() and not self.recorder.is_recording and not self._busy_transcribing:
                 idle_s = time.monotonic() - self.worker.last_used
                 if idle_s >= mins * 60:
-                    logger.info("Idle for %.0fs (>= %dm); auto-releasing all VRAM (ASR + LLM).", idle_s, mins)
+                    logger.info("Idle for %.0fs (>= %dm); auto-releasing all local VRAM.", idle_s, mins)
                     self.worker.unload_vram()
                     self.polisher.unload_vram()
                     self.hud.show(f"💤 閒置 {mins} 分鐘，已自動釋放 VRAM", bg="#262638", accent="#95A5A6", auto_hide_ms=2000)
@@ -754,13 +803,21 @@ class PushToTalkApp:
             if hwnd:
                 _apply_dark_mode_to_hwnd(int(hwnd))
 
+    def _has_any_local_vram_loaded(self) -> bool:
+        asr_active = (not self.worker.is_api_mode) and (self.worker.state in ("ready", "loading") or self.worker.has_local_process)
+        llm_active = (not self.polisher.is_api_mode) and (self.polisher.state in ("ready", "loading"))
+        return asr_active or llm_active
+
     def _toggle_vram(self, icon=None, item=None) -> None:
-        if self.worker.state in ("ready", "loading") or self.polisher.state in ("ready", "loading"):
+        if self._has_any_local_vram_loaded():
             self.worker.unload_vram()
             self.polisher.unload_vram()
-            self.hud.show("🧹 已手動釋放全部 VRAM（ASR + LLM 歸零）", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
+            self.hud.show("🧹 已手動釋放全部本機 VRAM（歸零）", bg="#262638", accent="#95A5A6", auto_hide_ms=1800)
         else:
-            self.hud.show("🚀 正在載入語音與 AI 潤飾模型到 GPU...", bg="#1E1E2E", accent="#F1C40F", auto_hide_ms=2500)
+            if self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode):
+                self.hud.show("☁️ 目前為雲端 API 模式（0 MB VRAM）", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
+                return
+            self.hud.show("🚀 正在載入本機模型到 GPU...", bg="#1E1E2E", accent="#F1C40F", auto_hide_ms=2500)
             self.worker.start_async()
             if self.cfg.llm_polish_enabled:
                 self.polisher.start_async()
@@ -798,6 +855,18 @@ class PushToTalkApp:
             self.cfg.recording_mode = mode
             save_config(self.cfg)
             self.hud.show(f"🎚️ 錄音模式：{label}", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
+            self._refresh_tray()
+        return _handler
+
+    def _select_asr_backend(self, backend: str, label: str):
+        def _handler(icon=None, item=None) -> None:
+            self.cfg.asr_backend = backend
+            save_config(self.cfg)
+            if backend in ("openai_compatible", "gemini"):
+                self.worker.unload_vram()
+                self.hud.show(f"🎙️ 語音辨識切換為 {label}（已釋放本機 ASR VRAM）", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=2000)
+            else:
+                self.hud.show(f"🎙️ 語音辨識切換為 {label}", bg="#1E1E2E", accent="#3498DB", auto_hide_ms=1800)
             self._refresh_tray()
         return _handler
 
@@ -975,6 +1044,24 @@ class PushToTalkApp:
             for m, label in rec_modes
         ]
 
+        # ASR backend submenu
+        asr_backends = [
+            ("local", "本機 GPU（Breeze-ASR-25，全離線）"),
+            ("openai_compatible", "OpenAI / Groq Whisper API（0 MB VRAM）"),
+            ("gemini", "Google Gemini 語音 API（0 MB VRAM）"),
+        ]
+        cur_asr = (self.cfg.asr_backend or "local").lower()
+        asr_short = {"local": "本機 Breeze-ASR-25", "openai_compatible": "Whisper API", "gemini": "Gemini API"}.get(cur_asr, cur_asr)
+        asr_backend_items = [
+            MenuItem(
+                label,
+                self._select_asr_backend(b, label),
+                checked=lambda item, val=b: (self.cfg.asr_backend or "local").lower() == val,
+                radio=True,
+            )
+            for b, label in asr_backends
+        ]
+
         # LLM backend submenu
         llm_backends = [
             ("local", "本機 GPU（Qwen3.5-4B，全離線）"),
@@ -1011,9 +1098,13 @@ class PushToTalkApp:
         ]
 
         vram_label = (
-            "🧹 手動釋放 VRAM（卸載 ASR + LLM）"
-            if (self.worker.state in ("ready", "loading") or self.polisher.state in ("ready", "loading"))
-            else "🚀 載入模型到 GPU（預熱）"
+            "🧹 手動釋放 VRAM（卸載本機模型）"
+            if self._has_any_local_vram_loaded()
+            else (
+                "☁️ 雲端模式（目前 0 MB VRAM）"
+                if (self.worker.is_api_mode and (not self.cfg.llm_polish_enabled or self.polisher.is_api_mode))
+                else "🚀 載入本機模型到 GPU（預熱）"
+            )
         )
 
         last_preview = ""
@@ -1044,12 +1135,13 @@ class PushToTalkApp:
             MenuItem(f"🎚️ 錄音模式（{mode_labels.get(cur_mode, cur_mode)}）", Menu(*mode_items)),
             MenuItem(f"⌨️ 熱鍵 ({self.cfg.hotkey})", Menu(*hotkey_items)),
             Menu.SEPARATOR,
+            MenuItem(f"🗣️ 語音辨識後端（{asr_short}）", Menu(*asr_backend_items)),
             MenuItem(
                 "✨ AI 校對／去贅詞",
                 self._toggle_bool_setting("llm_polish_enabled"),
                 checked=lambda item: self.cfg.llm_polish_enabled,
             ),
-            MenuItem(f"🧠 校對後端（{backend_short}）", Menu(*llm_backend_items)),
+            MenuItem(f"🧠 後處理校對後端（{backend_short}）", Menu(*llm_backend_items)),
             MenuItem(
                 "📋 保留原剪貼簿（貼上後還原，不覆蓋）",
                 self._toggle_bool_setting("restore_clipboard"),

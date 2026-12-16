@@ -17,7 +17,8 @@ LOG_PATH = APP_DIR / "ptt_voice_input.log"
 
 @dataclass
 class AppConfig:
-    # Model & inference
+    # ASR model & backend ("local" faster-whisper Breeze-ASR-25 | "openai_compatible" | "gemini")
+    asr_backend: str = "local"
     model_path: str = str(DEFAULT_MODEL_DIR)
     hf_repo_id: str = DEFAULT_HF_REPO
     device: str = "cuda"
@@ -27,6 +28,10 @@ class AppConfig:
     beam_size: int = 5
     vad_filter: bool = True
     initial_prompt: str = "以下是台灣繁體中文語音，可能夾雜英文單字與專有名詞。"
+    asr_api_base_url: str = "https://api.groq.com/openai/v1"
+    asr_api_model: str = "whisper-large-v3-turbo"
+    asr_gemini_model: str = "gemini-2.5-flash-lite"
+    asr_api_key: str = ""  # Optional; falls back to env PTT_ASR_API_KEY / GROQ_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY
     opencc_s2twp: bool = False
     preload_on_startup: bool = False  # False = 0 MB VRAM at startup; loads on first Right Alt press
     idle_unload_minutes: int = 5      # 0 = manual only, -1 = unload immediately after each paste, >0 = idle minutes

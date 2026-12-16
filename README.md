@@ -8,8 +8,8 @@ Press a global hotkey to speak, then automatically transcribe, clean up, and pas
 
 ## Features
 
-- **Taiwanese Mandarin + Code-Switching ASR**: Uses `faster-whisper` with MediaTek Research's **`Breeze-ASR-25`** (CTranslate2 `int8_float16` on CUDA).
-- **Local LLM or Cloud API Proofreading**: Runs **`Qwen3.5-4B (Q4_K_M)`** locally via `llama.cpp` (CUDA 12.4) to remove fillers, fix obvious typos, add punctuation, and filter stray Simplified characters—or switch in one click to any OpenAI-compatible API (Gemini, OpenAI, Groq, Ollama) using 0 MB extra VRAM.
+- **Pluggable Local or Cloud ASR**: Defaults to local `faster-whisper` + MediaTek Research's **`Breeze-ASR-25`** (CTranslate2 `int8_float16` CUDA), or switch independently to **OpenAI / Groq Whisper API** or **Google Gemini Audio API** (0 MB VRAM).
+- **Pluggable Local or Cloud Proofreading**: Defaults to local **`Qwen3.5-4B (Q4_K_M)`** via `llama.cpp` (CUDA 12.4) to remove fillers, fix obvious typos, add punctuation, and filter stray Simplified characters—or switch independently to any OpenAI-compatible API (Gemini, OpenAI, Groq, Ollama).
 - **Full VRAM Reclamation**: Starts at **0 MB VRAM**; loads models on first use, unloads after 5 minutes idle, or unloads immediately from the system tray.
 - **Live Mic Sync, Waveform HUD & 3 Modes**: Auto-follows your Windows default mic, shows a live symmetric audio waveform pill while recording, and supports **Toggle**, **Hold (Push-to-Talk)**, **Auto-Stop**, **`Esc` to cancel**, and a 180s runaway-recording safety limit.
 - **Clipboard Restore, Smart Terminal Paste & History**: Restores your original clipboard (without polluting `Win+V`), auto-detects terminals (`Ctrl+Shift+V` / `Shift+Insert`), detects elevated UAC windows safely, keeps a **Recent 10 History** tray menu, and supports hot-reloaded `hotwords.txt`.
@@ -96,7 +96,7 @@ Global Hotkey (hotkey_listener.py)
 | `clipboard_paste.py` | Win32 clipboard backup/restore, smart terminal paste (`Ctrl+Shift+V`/`Shift+Insert`), UAC detection |
 | `hud_overlay.py` | Non-focus-stealing bottom status pill with live Canvas waveform |
 | `cuda_env.py` | Registers `.venv` CUDA/cuDNN DLL paths before importing CTranslate2 |
-| `asr_worker.py` | Isolated `faster-whisper` GPU subprocess (JSONL IPC + Silero VAD) |
+| `asr_worker.py` / `asr_api.py` | Isolated `faster-whisper` GPU subprocess and cloud ASR clients (OpenAI/Groq & Gemini) |
 | `text_polisher.py` | Rule cleanup, local `llama-server.exe` & OpenAI-compatible API client, Traditional Chinese guard |
 | `transcribe_breeze.py` | Standalone one-shot batch transcription CLI (`TXT` / `SRT` / `JSON`, shares the same model) |
 | `setup.ps1` / `download_*.py` | One-click installer and model / `llama.cpp` CUDA binary downloaders |
@@ -113,6 +113,8 @@ Global Hotkey (hotkey_listener.py)
 
 | Key | Default | Description |
 |---|---|---|
+| `asr_backend` | `"local"` | ASR backend (`"local"` Breeze-ASR-25, `"openai_compatible"` Groq/OpenAI Whisper API, or `"gemini"` Gemini Audio API) |
+| `asr_api_base_url` / `asr_api_model` / `asr_gemini_model` / `asr_api_key` | Groq / `whisper-large-v3-turbo` / `gemini-2.5-flash-lite` / `""` | ASR API settings (empty key reads `PTT_ASR_API_KEY` / `GROQ_API_KEY` / `OPENAI_API_KEY` / `GEMINI_API_KEY`) |
 | `preload_on_startup` | `false` | `false` = 0 MB VRAM on startup; loads on first hotkey press |
 | `idle_unload_minutes` | `5` | `>0` auto-unload after N idle minutes; `-1` after every paste; `0` manual only |
 | `hotkey` / `recording_mode` | `"right_alt"` / `"toggle"` | Hotkey and mode (`"toggle"`, `"hold"`, `"auto_stop"`) |
