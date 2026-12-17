@@ -26,14 +26,14 @@ import pystray
 from PIL import Image, ImageDraw
 from pystray import Menu, MenuItem
 
-from asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_openai_compatible
-from audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
-from clipboard_paste import paste_text_at_cursor, set_clipboard_text
-from config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
-from hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
-from hotwords import HotwordsManager
-from hud_overlay import FloatingHUD
-from text_polisher import LocalLLMPolisher
+from breeze_voice.asr_api import resolve_asr_api_key, transcribe_via_gemini, transcribe_via_openai_compatible
+from breeze_voice.audio_recorder import InputDeviceInfo, OnDemandRecorder, list_input_devices, normalize_audio, save_wav_16k
+from breeze_voice.clipboard_paste import paste_text_at_cursor, set_clipboard_text
+from breeze_voice.config import APP_DIR, CONFIG_PATH, HOTWORDS_PATH, LOG_PATH, AppConfig, load_config, save_config
+from breeze_voice.hotkey_listener import HOTKEY_PRESETS, GlobalHotkeyListener
+from breeze_voice.hotwords import HotwordsManager
+from breeze_voice.hud_overlay import FloatingHUD
+from breeze_voice.text_polisher import LocalLLMPolisher
 
 # Configure rotating file logging (caps total log disk usage at ~6 MB automatically)
 logging.basicConfig(
@@ -232,10 +232,10 @@ class ASRWorkerManager:
             self._ready_event.set()
             return
 
-        worker_script = APP_DIR / "asr_worker.py"
         cmd = [
             sys.executable,
-            str(worker_script),
+            "-m",
+            "breeze_voice.asr_worker",
             "--model-path",
             str(model_path),
             "--device",
@@ -250,6 +250,7 @@ class ASRWorkerManager:
         try:
             proc = subprocess.Popen(
                 cmd,
+                cwd=str(APP_DIR),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,

@@ -5,9 +5,11 @@ import argparse
 import subprocess
 import sys
 import time
+from pathlib import Path
 
-from config import load_config
-from text_polisher import LocalLLMPolisher
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from breeze_voice.config import load_config
+from breeze_voice.text_polisher import LocalLLMPolisher
 
 
 def free_vram() -> int:

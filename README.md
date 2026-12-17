@@ -41,10 +41,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip -r requirements.txt
 
 # 3. Download Breeze-ASR-25 CTranslate2 model (~2.87 GB)
-.\.venv\Scripts\python.exe download_model.py
+.\.venv\Scripts\python.exe scripts\download_model.py
 
 # 4. Download llama.cpp CUDA 12.4 binary & Qwen3.5-4B-Q4_K_M.gguf (~2.55 GB)
-.\.venv\Scripts\python.exe download_llm.py
+.\.venv\Scripts\python.exe scripts\download_llm.py
 
 # 5. (Optional) Copy example config & hotwords (auto-created if omitted)
 Copy-Item config.example.json config.json
@@ -76,31 +76,33 @@ Copy-Item hotwords.example.txt hotwords.txt
 ## 3. Architecture & Developer Notes
 
 ```text
-Global Hotkey (hotkey_listener.py)
+Global Hotkey (breeze_voice/hotkey_listener.py)
   └─► Main Tray App (app.py)
-        ├─► Audio Capture (audio_recorder.py: on-demand mic, auto-gain, 16 kHz WAV)
-        ├─► ASR Subprocess (asr_worker.py: faster-whisper + Breeze-ASR-25, ~2.0 GB VRAM)
-        ├─► Polisher Subprocess (text_polisher.py -> llama-server.exe + Qwen3.5-4B, ~2.9 GB VRAM)
-        └─► Clipboard & Paste (clipboard_paste.py: backup -> Ctrl+V -> restore)
+        ├─► Audio Capture (breeze_voice/audio_recorder.py: on-demand mic, auto-gain, 16 kHz WAV)
+        ├─► ASR Subprocess (breeze_voice/asr_worker.py: faster-whisper + Breeze-ASR-25, ~2.0 GB VRAM)
+        ├─► Polisher Subprocess (breeze_voice/text_polisher.py -> llama-server.exe + Qwen3.5-4B, ~2.9 GB VRAM)
+        └─► Clipboard & Paste (breeze_voice/clipboard_paste.py: backup -> Ctrl+V -> restore)
 ```
 
-### Project Files
+### Project Structure
 
-| File | Description |
+| Path | Description |
 |---|---|
-| `app.py` | System tray controller, single-instance mutex, subprocess lifecycle, idle VRAM release, restart |
-| `config.py` / `config.example.json` | Config schema, relative path resolution, JSON persistence |
-| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` global hotkey & active-recording `Esc` cancel hook |
-| `hotwords.py` / `hotwords.example.txt` | Hot-reloaded plain-text hotwords and `typo=correct` replacements |
-| `audio_recorder.py` | Live Windows default mic sync, multi-HostAPI fallback, resampling, live meter & auto-gain |
-| `clipboard_paste.py` | Win32 clipboard backup/restore, smart terminal paste (`Ctrl+Shift+V`/`Shift+Insert`), UAC detection |
-| `hud_overlay.py` | Non-focus-stealing bottom status pill with live Canvas waveform |
-| `cuda_env.py` | Registers `.venv` CUDA/cuDNN DLL paths before importing CTranslate2 |
-| `asr_worker.py` / `asr_api.py` | Isolated `faster-whisper` GPU subprocess and cloud ASR clients (OpenAI/Groq & Gemini) |
-| `text_polisher.py` | Rule cleanup, local `llama-server.exe` & OpenAI-compatible API client, Traditional Chinese guard |
+| `app.py` | Main entry point: system tray controller, single-instance mutex, subprocess lifecycle, idle VRAM release, restart |
 | `transcribe_breeze.py` | Standalone one-shot batch transcription CLI (`TXT` / `SRT` / `JSON`, shares the same model) |
-| `setup.ps1` / `download_*.py` | One-click installer and model / `llama.cpp` CUDA binary downloaders |
-| `verify_setup.py` / `verify_llm.py` | Setup, inference, and VRAM release verification scripts |
+| `setup.ps1` / `start_*.bat` / `*.vbs` | One-click Windows installer and console/background launchers |
+| `config.example.json` / `hotwords.example.txt` | Default config and hotwords templates |
+| `breeze_voice/config.py` | Config schema, relative path resolution, JSON persistence |
+| `breeze_voice/hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` global hotkey & active-recording `Esc` cancel hook |
+| `breeze_voice/hotwords.py` | Hot-reloaded plain-text hotwords and `typo=correct` replacements |
+| `breeze_voice/audio_recorder.py` | Live Windows default mic sync, multi-HostAPI fallback, resampling, live meter & auto-gain |
+| `breeze_voice/clipboard_paste.py` | Win32 clipboard backup/restore, smart terminal paste (`Ctrl+Shift+V`/`Shift+Insert`), UAC detection |
+| `breeze_voice/hud_overlay.py` | Non-focus-stealing bottom status pill with live Canvas waveform |
+| `breeze_voice/cuda_env.py` | Registers `.venv` CUDA/cuDNN DLL paths before importing CTranslate2 |
+| `breeze_voice/asr_worker.py` / `asr_api.py` | Isolated `faster-whisper` GPU subprocess and cloud ASR clients (OpenAI/Groq & Gemini) |
+| `breeze_voice/text_polisher.py` | Rule cleanup, local `llama-server.exe` & OpenAI-compatible API client, Traditional Chinese guard |
+| `scripts/download_*.py` | Model and `llama.cpp` CUDA binary download scripts |
+| `scripts/verify_*.py` | Setup, inference, and VRAM release verification scripts |
 
 ### Developer Notes
 1. **Keep Pinned Versions in `requirements.txt`**: `ctranslate2==4.6.0` and `onnxruntime==1.20.1` are intentionally pinned; newer Windows wheels (e.g., `4.9.3` / `1.32.0`) can cause native access violations on Python 3.11.
@@ -136,10 +138,10 @@ Global Hotkey (hotkey_listener.py)
 .\.venv\Scripts\python.exe transcribe_breeze.py -f input.wav -of output_prefix
 
 # Verify audio devices, clipboard, ASR GPU & VRAM release (optional --wav sample.wav)
-.\.venv\Scripts\python.exe verify_setup.py
+.\.venv\Scripts\python.exe scripts\verify_setup.py
 
 # Verify LLM proofreading latency & VRAM release (isolated test port 18439)
-.\.venv\Scripts\python.exe verify_llm.py
+.\.venv\Scripts\python.exe scripts\verify_llm.py
 ```
 
 ---

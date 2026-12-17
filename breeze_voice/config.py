@@ -5,7 +5,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = APP_DIR / "config.json"
 HOTWORDS_PATH = APP_DIR / "hotwords.txt"
 DEFAULT_MODEL_DIR = APP_DIR / "models" / "breeze-asr-25-ct2"

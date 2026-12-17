@@ -13,8 +13,8 @@ import sys
 import time
 from pathlib import Path
 
-from cuda_env import setup_cuda_dlls
-from config import DEFAULT_MODEL_DIR
+from breeze_voice.cuda_env import setup_cuda_dlls
+from breeze_voice.config import DEFAULT_MODEL_DIR
 
 
 def _fmt_srt_time(seconds: float) -> str:

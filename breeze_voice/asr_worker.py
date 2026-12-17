@@ -14,7 +14,10 @@ import time
 import traceback
 from pathlib import Path
 
-from cuda_env import setup_cuda_dlls
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from breeze_voice.cuda_env import setup_cuda_dlls
 
 # Keep stdout strictly reserved for JSON-line IPC
 _PROTOCOL_OUT = sys.stdout

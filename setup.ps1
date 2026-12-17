@@ -82,13 +82,13 @@ if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 # 4. Download models
 if (-not $SkipModels) {
     Write-Host "[4/5] Downloading Breeze-ASR-25 CTranslate2 model (~2.87 GB)..." -ForegroundColor Green
-    & $VenvPython (Join-Path $ProjectRoot "download_model.py")
-    if ($LASTEXITCODE -ne 0) { throw "download_model.py failed" }
+    & $VenvPython (Join-Path $ProjectRoot "scripts\download_model.py")
+    if ($LASTEXITCODE -ne 0) { throw "scripts\download_model.py failed" }
 
     if (-not $SkipLLM) {
         Write-Host "      Downloading llama.cpp CUDA 12.4 & Qwen3.5-4B-Q4_K_M.gguf (~2.55 GB)..." -ForegroundColor Green
-        & $VenvPython (Join-Path $ProjectRoot "download_llm.py")
-        if ($LASTEXITCODE -ne 0) { throw "download_llm.py failed" }
+        & $VenvPython (Join-Path $ProjectRoot "scripts\download_llm.py")
+        if ($LASTEXITCODE -ne 0) { throw "scripts\download_llm.py failed" }
     } else {
         Write-Host "      Skipped LLM download (-SkipLLM)." -ForegroundColor Yellow
     }

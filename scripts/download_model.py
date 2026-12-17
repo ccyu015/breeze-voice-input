@@ -7,7 +7,8 @@ from pathlib import Path
 
 from huggingface_hub import snapshot_download
 
-from config import DEFAULT_HF_REPO, DEFAULT_MODEL_DIR
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from breeze_voice.config import DEFAULT_HF_REPO, DEFAULT_MODEL_DIR
 
 
 def download_breeze_model(

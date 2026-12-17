@@ -41,10 +41,10 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip -r requirements.txt
 
 # 3. 下載 Breeze-ASR-25 CTranslate2 模型（約 2.87 GB）
-.\.venv\Scripts\python.exe download_model.py
+.\.venv\Scripts\python.exe scripts\download_model.py
 
 # 4. 下載 llama.cpp CUDA 12.4 執行檔與 Qwen3.5-4B-Q4_K_M.gguf（約 2.55 GB）
-.\.venv\Scripts\python.exe download_llm.py
+.\.venv\Scripts\python.exe scripts\download_llm.py
 
 # 5. （選填）複製範例設定與熱詞檔，未複製時首次啟動會自動建立
 Copy-Item config.example.json config.json
@@ -76,31 +76,33 @@ Copy-Item hotwords.example.txt hotwords.txt
 ## 3. 系統架構與開發說明
 
 ```text
-全域熱鍵 (hotkey_listener.py)
+全域熱鍵 (breeze_voice/hotkey_listener.py)
   └─► 系統匣主程式 (app.py)
-        ├─► 音訊錄製 (audio_recorder.py：錄音時才開啟麥克風、自動增益、16 kHz WAV)
-        ├─► ASR 子行程 (asr_worker.py：faster-whisper + Breeze-ASR-25，約 2.0 GB VRAM)
-        ├─► 校對子行程 (text_polisher.py → llama-server.exe + Qwen3.5-4B，約 2.9 GB VRAM)
-        └─► 剪貼簿貼上 (clipboard_paste.py：備份 → Ctrl+V → 還原)
+        ├─► 音訊錄製 (breeze_voice/audio_recorder.py：錄音時才開啟麥克風、自動增益、16 kHz WAV)
+        ├─► ASR 子行程 (breeze_voice/asr_worker.py：faster-whisper + Breeze-ASR-25，約 2.0 GB VRAM)
+        ├─► 校對子行程 (breeze_voice/text_polisher.py → llama-server.exe + Qwen3.5-4B，約 2.9 GB VRAM)
+        └─► 剪貼簿貼上 (breeze_voice/clipboard_paste.py：備份 → Ctrl+V → 還原)
 ```
 
-### 檔案說明
+### 專案目錄結構
 
-| 檔案 | 說明 |
+| 路徑 | 說明 |
 |---|---|
-| `app.py` | 系統匣主程式、單一實例鎖定（Mutex）、子行程生命週期、閒置釋放 VRAM 與原地重啟 |
-| `config.py` / `config.example.json` | 設定格式定義、相對路徑解析與 JSON 讀寫 |
-| `hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` 全域熱鍵與錄音中 `Esc` 取消監聽 |
-| `hotwords.py` / `hotwords.example.txt` | 免重啟熱詞提示與 `錯字=正字` 替換表載入器 |
-| `audio_recorder.py` | 同步 Windows 預設麥克風、多音訊介面 fallback、重新取樣、即時音量與自動增益 |
-| `clipboard_paste.py` | Win32 剪貼簿備份還原、終端機智慧貼上（`Ctrl+Shift+V`/`Shift+Insert`）與 UAC 偵測 |
-| `hud_overlay.py` | 不搶焦點的底部浮動提示列與即時動態音訊波形 |
-| `cuda_env.py` | 註冊 `.venv` 內的 CUDA / cuDNN DLL 路徑（須在載入 CTranslate2 前呼叫） |
-| `asr_worker.py` / `asr_api.py` | 獨立 GPU 語音辨識子行程（Breeze-ASR-25）與雲端 ASR 客戶端（OpenAI·Groq / Gemini） |
-| `text_polisher.py` | 規則清理、本機 `llama-server.exe` 與 OpenAI 相容 API 校對、台灣繁體字形保護 |
+| `app.py` | 主程式入口：系統匣控制、單一實例鎖定（Mutex）、子行程生命週期、閒置釋放 VRAM 與原地重啟 |
 | `transcribe_breeze.py` | 單次執行的批次音檔轉錄 CLI（輸出 `TXT` / `SRT` / `JSON`，共用同一份模型） |
-| `setup.ps1` / `download_*.py` | 一鍵安裝腳本與模型／`llama.cpp` CUDA 執行檔下載腳本 |
-| `verify_setup.py` / `verify_llm.py` | 環境、推論與 VRAM 釋放驗證腳本 |
+| `setup.ps1` / `start_*.bat` / `*.vbs` | 一鍵安裝腳本與除錯／背景啟動器 |
+| `config.example.json` / `hotwords.example.txt` | 設定檔與熱詞替換表範本 |
+| `breeze_voice/config.py` | 設定格式定義、相對路徑解析與 JSON 讀寫 |
+| `breeze_voice/hotkey_listener.py` | Win32 `WH_KEYBOARD_LL` 全域熱鍵與錄音中 `Esc` 取消監聽 |
+| `breeze_voice/hotwords.py` | 免重啟熱詞提示與 `錯字=正字` 替換表載入器 |
+| `breeze_voice/audio_recorder.py` | 同步 Windows 預設麥克風、多音訊介面 fallback、重新取樣、即時音量與自動增益 |
+| `breeze_voice/clipboard_paste.py` | Win32 剪貼簿備份還原、終端機智慧貼上（`Ctrl+Shift+V`/`Shift+Insert`）與 UAC 偵測 |
+| `breeze_voice/hud_overlay.py` | 不搶焦點的底部浮動提示列與即時動態音訊波形 |
+| `breeze_voice/cuda_env.py` | 註冊 `.venv` 內的 CUDA / cuDNN DLL 路徑（須在載入 CTranslate2 前呼叫） |
+| `breeze_voice/asr_worker.py` / `asr_api.py` | 獨立 GPU 語音辨識子行程（Breeze-ASR-25）與雲端 ASR 客戶端（OpenAI·Groq / Gemini） |
+| `breeze_voice/text_polisher.py` | 規則清理、本機 `llama-server.exe` 與 OpenAI 相容 API 校對、台灣繁體字形保護 |
+| `scripts/download_*.py` | 模型與 `llama.cpp` CUDA 執行檔下載腳本 |
+| `scripts/verify_*.py` | 環境、推論與 VRAM 釋放驗證腳本 |
 
 ### 開發注意事項
 1. **不要隨意升級 `requirements.txt` 中鎖定的版本**：`ctranslate2==4.6.0` 與 `onnxruntime==1.20.1` 是實測穩定的版本，部分較新版本（如 `4.9.3` / `1.32.0`）在 Windows Python 3.11 下會觸發 native access violation。
@@ -136,10 +138,10 @@ Copy-Item hotwords.example.txt hotwords.txt
 .\.venv\Scripts\python.exe transcribe_breeze.py -f input.wav -of output_prefix
 
 # 驗證音訊裝置、剪貼簿、ASR GPU 推論與 VRAM 釋放（可選帶 --wav sample.wav）
-.\.venv\Scripts\python.exe verify_setup.py
+.\.venv\Scripts\python.exe scripts\verify_setup.py
 
 # 驗證 LLM 校對速度與 VRAM 釋放（使用獨立測試 port 18439）
-.\.venv\Scripts\python.exe verify_llm.py
+.\.venv\Scripts\python.exe scripts\verify_llm.py
 ```
 
 ---

@@ -10,10 +10,11 @@ import time
 import wave
 from pathlib import Path
 
-from audio_recorder import list_input_devices
-from clipboard_paste import get_clipboard_text, restore_clipboard, set_clipboard_text, snapshot_clipboard
-from config import APP_DIR, DEFAULT_MODEL_DIR
-from hotkey_listener import parse_hotkey
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from breeze_voice.audio_recorder import list_input_devices
+from breeze_voice.clipboard_paste import get_clipboard_text, restore_clipboard, set_clipboard_text, snapshot_clipboard
+from breeze_voice.config import APP_DIR, DEFAULT_MODEL_DIR
+from breeze_voice.hotkey_listener import parse_hotkey
 
 
 def get_free_vram_mb() -> int | None:
@@ -80,7 +81,8 @@ def main() -> int:
     proc = subprocess.Popen(
         [
             sys.executable,
-            str(APP_DIR / "asr_worker.py"),
+            "-m",
+            "breeze_voice.asr_worker",
             "--model-path",
             str(DEFAULT_MODEL_DIR),
             "--device",
@@ -89,6 +91,7 @@ def main() -> int:
             "int8_float16",
             "--cpu-fallback",
         ],
+        cwd=str(APP_DIR),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

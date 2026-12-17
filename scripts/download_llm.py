@@ -10,7 +10,7 @@ from pathlib import Path
 
 from huggingface_hub import hf_hub_download
 
-APP_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(__file__).resolve().parent.parent
 LLAMA_BIN_DIR = APP_DIR / "bin" / "llama"
 LLM_MODEL_PATH = APP_DIR / "models" / "Qwen3.5-4B-Q4_K_M.gguf"
 
